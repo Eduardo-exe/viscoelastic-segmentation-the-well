@@ -1,14 +1,17 @@
 """
-Módulo de carregamento e inspeção de dados HDF5 do The Well.
-Suporta leitura direta com h5py, particionamento por trajetórias completas (anti-leakage)
-e interface PyTorch Dataset para treinamento e avaliação.
+Módulo de carregamento, inspeção e reamostragem espacial de dados HDF5 do The Well.
+Suporta:
+- Leitura direta com h5py e particionamento por trajetórias completas (anti-leakage)
+- Redução espacial proporcional (teto max_dim=128 px, sem upscaling)
+  com antialiasing para campos físicos e nearest-neighbor para máscaras
+- Interface PyTorch Dataset para treinamento e avaliação
 """
 
-from typing import Dict, List, Optional, Tuple, Callable
-import os
+from typing import Dict, Optional, Tuple, Callable
 import h5py
 import numpy as np
 import torch
+import torch.nn.functional as F
 from torch.utils.data import Dataset
 
 
@@ -42,6 +45,43 @@ class WellHDF5Inspector:
         return info
 
 
+def downsample_to_max_dim(
+    frames: np.ndarray,
+    masks: Optional[np.ndarray] = None,
+    max_dim: int = 128,
+) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+    """
+    Reduz espacialmente frames (N, H, W, C) e máscaras (N, H, W) preservando
+    a proporção espacial, com teto da maior dimensão em max_dim pixels.
+    Nunca realiza upscaling: se max(H, W) <= max_dim, retorna inalterado.
+
+    - Campos físicos: interpolação bilinear com antialias=True.
+    - Máscaras/GT: nearest-neighbor para não criar rótulos intermediários.
+    """
+    _, H, W, _ = frames.shape
+    if max(H, W) <= max_dim:
+        return frames, masks
+
+    scale = max_dim / float(max(H, W))
+    new_H = max(1, int(round(H * scale)))
+    new_W = max(1, int(round(W * scale)))
+
+    # (N, H, W, C) -> (N, C, H, W)
+    t_frames = torch.from_numpy(frames).permute(0, 3, 1, 2).float()
+    t_frames_ds = F.interpolate(
+        t_frames, size=(new_H, new_W), mode="bilinear", align_corners=False, antialias=True
+    )
+    frames_ds = t_frames_ds.permute(0, 2, 3, 1).numpy().astype(np.float32)
+
+    masks_ds = None
+    if masks is not None:
+        t_masks = torch.from_numpy(masks).unsqueeze(1).float()
+        t_masks_ds = F.interpolate(t_masks, size=(new_H, new_W), mode="nearest")
+        masks_ds = t_masks_ds.squeeze(1).numpy().astype(np.uint8)
+
+    return frames_ds, masks_ds
+
+
 class PhysicsSegmentationDataset(Dataset):
     """
     Dataset PyTorch para segmentação semântica 2D de campos físicos.
@@ -58,12 +98,6 @@ class PhysicsSegmentationDataset(Dataset):
         masks: np.ndarray,
         preprocessor: Optional[Callable[[np.ndarray], np.ndarray]] = None,
     ):
-        """
-        Args:
-            frames: Tensor de entrada (N, H, W, C) com os campos físicos.
-            masks: Tensor de máscaras de referência (N, H, W) com valores {0, 1}.
-            preprocessor: Função ou transformador de pré-processamento aplicado à entrada.
-        """
         assert len(frames) == len(masks), "Número de frames e máscaras deve ser idêntico."
         self.frames = frames.astype(np.float32)
         self.masks = masks.astype(np.float32)
@@ -79,7 +113,6 @@ class PhysicsSegmentationDataset(Dataset):
         if self.preprocessor is not None:
             x = self.preprocessor(x)
 
-        # Converte para tensores PyTorch no formato (C, H, W) e (1, H, W)
         x_tensor = torch.from_numpy(x).permute(2, 0, 1).float()
         y_tensor = torch.from_numpy(y).unsqueeze(0).float()
 

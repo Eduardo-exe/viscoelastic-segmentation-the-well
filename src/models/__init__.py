@@ -39,3 +39,4 @@ def build_model(
 
 
 __all__ = ["UNet", "SegFormerWrapper", "Mask2FormerWrapper", "build_model"]
+

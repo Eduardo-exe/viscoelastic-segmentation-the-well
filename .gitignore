@@ -8,13 +8,21 @@ __pycache__/
 dist/
 build/
 
-# Dados brutos grandes (The Well HDF5)
+# Dados brutos grandes (The Well HDF5 e caches NPY)
 data/raw/
 *.hdf5
 *.h5
+*.npy
+
+# Auxiliares LaTeX
+relatorio/*.aux
+relatorio/*.log
+relatorio/*.out
+relatorio/*.toc
 
 # Checkpoints pesados
 *.pt
 *.pth
 *.npz
 experiments/probs_*
+

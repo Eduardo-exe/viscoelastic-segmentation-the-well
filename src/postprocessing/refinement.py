@@ -68,3 +68,4 @@ def q9_spatial_probabilistic_refinement(
         p = 0.5 * (p + smoothed)
 
     return (p >= 0.5).astype(np.uint8)
+

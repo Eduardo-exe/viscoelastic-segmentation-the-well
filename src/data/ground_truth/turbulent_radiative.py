@@ -36,3 +36,4 @@ def generate_radiative_cloud_ground_truth(
 
     cloud_mask = np.logical_and(density > rho_thresh, temp < temp_threshold)
     return cloud_mask.astype(np.uint8)
+

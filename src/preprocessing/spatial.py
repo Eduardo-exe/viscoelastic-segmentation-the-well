@@ -174,3 +174,4 @@ def p10_wavelet_denoising(
     else:
         raise ValueError(f"Dimensão não suportada: {x.ndim}")
     return out
+

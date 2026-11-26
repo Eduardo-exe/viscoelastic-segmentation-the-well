@@ -62,3 +62,4 @@ class SegFormerWrapper(nn.Module):
             out.logits, size=(orig_h, orig_w), mode="bilinear", align_corners=False
         )
         return logits
+

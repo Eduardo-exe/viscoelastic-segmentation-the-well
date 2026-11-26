@@ -94,3 +94,4 @@ def generate_euler_vorticity_ground_truth(
 
     mask = (abs_vort > tau_omega).astype(np.uint8)
     return mask
+
