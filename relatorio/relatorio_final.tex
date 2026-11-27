@@ -1,0 +1,772 @@
+% ===========================================================================
+% Relatório Final — Segmentação de Sistemas Físicos 2D
+% utilizando Deep Learning no The Well
+% ===========================================================================
+\documentclass[12pt,a4paper]{article}
+
+% ---------- pacotes ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{url}
+
+\geometry{margin=2.5cm}
+\hypersetup{colorlinks=true,linkcolor=blue!60!black,citecolor=green!50!black,urlcolor=blue!70!black}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  backgroundcolor=\color{gray!8},
+  keywordstyle=\color{blue!70!black},
+  commentstyle=\color{green!50!black},
+  stringstyle=\color{red!60!black},
+}
+
+% ---------- dados ----------
+\title{%
+  \textbf{Relatório Final}\\[6pt]
+  \Large Segmentação de Sistemas Físicos 2D Utilizando\\
+  Deep Learning no The Well}
+\author{Eduardo, Gabriel e Herick \\ Grupo 11}
+\date{Novembro de 2026}
+
+% ===========================================================================
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+% ===================================================================
+\section{Introdução}
+% ===================================================================
+
+Este relatório apresenta os resultados finais obtidos no projeto de pesquisa que
+investiga a \textbf{segmentação semântica de campos físicos bidimensionais}
+utilizando arquiteturas de Deep Learning, com dados provenientes do benchmark
+\textit{The Well} da Polymathic AI~\cite{thewell}.
+
+O objetivo central é avaliar experimentalmente como diferentes combinações de
+técnicas de pré-processamento, arquiteturas de segmentação e métodos de
+pós-processamento influenciam a qualidade, a estabilidade temporal e a
+eficiência computacional dos resultados em diferentes sistemas físicos.
+
+O espaço experimental completo da disciplina, padronizado pelo protocolo, abrange
+11~datasets distribuídos entre os grupos:
+\begin{equation}
+\mathcal{S}_{\text{turma}} = \underbrace{11}_{\text{datasets}} \times
+              \underbrace{10}_{\text{pré-proc.}} \times
+              \underbrace{3}_{\text{arquiteturas}} \times
+              \underbrace{5}_{\text{pós-proc.}} = 1.650
+              \text{ combinações de avaliação}
+              \quad (\text{330 treinamentos}).
+\label{eq:espaco}
+\end{equation}
+No escopo do \textbf{Grupo~11}, o dataset atribuído é
+\texttt{viscoelastic\_instability} (\textit{Multistability of viscoelastic
+fluids in a 2D channel flow}), totalizando \textbf{30~treinamentos} e
+\textbf{180~avaliações} ($10\text{ pré-processamentos} \times 3\text{ arquiteturas}
+\times \{\text{BASELINE}, Q_1\text{--}Q_5\}$).
+
+Até o momento, foram concluídas as seguintes etapas:
+\begin{enumerate}[leftmargin=2em]
+  \item Adequação integral à padronização do protocolo experimental (resolução máxima $128\times128$\,px, 20~épocas fixas, calibração na validação).
+  \item Implementação modular dos 10~métodos de pré-processamento ($P_1$–$P_{10}$, incluindo normalização RMS em $P_2$).
+  \item Implementação das 3~arquiteturas de segmentação (U-Net, SegFormer, Mask2Former) com suporte a $128\times128$\,px sem \textit{upscaling}.
+  \item Implementação da linha de base e dos 5~métodos de pós-processamento ($Q_1$–$Q_5$), com isolamento de fronteiras entre trajetórias em $Q_5$ (EMA temporal).
+  \item Implementação das métricas espaciais (incluindo mIoU macro por classe e por regime), temporais (isoladas por trajetória) e de custo computacional (latência em ms e VRAM de pico em MB).
+  \item Implementação do \textit{pipeline} de treinamento com \textit{Mixed Precision} (AMP FP16), \textit{gradient clipping} e seleção do \texttt{best\_model.pt} na validação.
+  \item Implementação do avaliador desacoplado com calibração automática dos hiperparâmetros de pós-processamento na validação.
+  \item Download e inspeção do subconjunto oficial (~23\,GB) de \texttt{viscoelastic\_instability} do \textit{The Well}.
+  \item Implementação do gerador de \textit{ground truth} físico ($\text{tr}(\mathbf{C}^*) > P_{75}$) e geração de \texttt{manifest.json} com metadados por trajetória.
+  \item Execução completa do \textit{grid} no subconjunto representativo de ~23\,GB de \texttt{viscoelastic\_instability} (180~avaliações: $P_1\text{--}P_{10} \times 3\text{ arquiteturas} \times \{\text{BASELINE}, Q_1\text{--}Q_5\}$, $128\times128$\,px, 20~épocas, 2.900~quadros em 7~regimes físicos).
+  \item Validação de todo o \textit{pipeline} com 10~testes unitários automatizados.
+\end{enumerate}
+
+
+% ===================================================================
+\section{Fundamentação Teórica}
+% ===================================================================
+
+\subsection{Segmentação Semântica em Dados Científicos}
+
+A segmentação semântica atribui uma classe a cada pixel de uma imagem,
+produzindo um mapa de categorias com a mesma resolução espacial da entrada.
+No contexto deste projeto, os ``pixels'' correspondem a pontos de grade de
+simulações numéricas de equações diferenciais parciais (EDPs), e as ``classes''
+representam regiões com propriedades físicas distintas.
+
+Dada uma entrada $\mathbf{X}_t \in \mathbb{R}^{H \times W \times C}$ em um
+instante temporal~$t$, em que $H \times W$ é a resolução espacial e $C$~é o
+número de canais físicos (pressão, componentes de velocidade, tensor de
+conformação polimérica, etc.), o objetivo é produzir uma máscara de segmentação:
+\begin{equation}
+  \mathbf{M}_t \in \{0, 1\}^{H \times W},
+\end{equation}
+onde $\mathbf{M}_t(x,y) = 1$ indica que o ponto $(x,y)$ pertence à estrutura
+física de interesse.
+
+\subsection{O Dataset \texttt{viscoelastic\_instability}}
+
+O dataset \texttt{viscoelastic\_instability}~\cite{thewell} modela o escoamento
+bidimensional de uma solução diluída de polímeros em um canal, utilizando o
+modelo constitutivo FENE-P (\textit{Finitely Extensible Nonlinear Elastic --
+Peterlin}). As equações governantes acoplam Navier-Stokes incompressível com
+a dinâmica do tensor de conformação polimérica~$\mathbf{C}^*$:
+
+\begin{equation}
+  Re \left( \partial_t \mathbf{u}^* + (\mathbf{u}^* \cdot \nabla)\mathbf{u}^* \right)
+  + \nabla p^* = \beta \Delta \mathbf{u}^* + (1 - \beta) \nabla \cdot \mathbf{T}(\mathbf{C}^*),
+  \label{eq:viscoelastic}
+\end{equation}
+
+\noindent onde $Re = 1000$ é o número de Reynolds, $Wi = 50$ é o número de
+Weissenberg, $\beta = 0{,}9$ é a razão de viscosidade do solvente e
+$L_{\max} = 70$ é a extensibilidade máxima das cadeias poliméricas.
+
+O dataset cobre múltiplos regimes de escoamento, incluindo:
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{AH} (\textit{Arrowhead}): regime estacionário com estrutura em
+    forma de ponta de seta.
+  \item \textbf{EIT} (\textit{Elasto-Inertial Turbulence}): turbulência
+    elasto-inercial.
+  \item \textbf{CAR} (\textit{Chaotic Arrowhead Regime}): regime caótico.
+  \item \textbf{Transições}: estados de transição entre regimes.
+\end{itemize}
+
+Cada simulação utiliza grade cartesiana de $512 \times 512$~pixels com condições
+de contorno periódicas na direção~$x$ e paredes sem deslizamento (\textit{no-slip})
+na direção~$y$.
+
+\subsection{Arquiteturas Investigadas}
+
+Três famílias arquiteturais foram selecionadas para representar abordagens
+distintas:
+
+\begin{description}[leftmargin=2em]
+  \item[U-Net~\cite{unet}:] Rede convolucional com codificador-decodificador
+    simétrico e conexões de salto (\textit{skip connections}), que preservam
+    detalhes espaciais de alta resolução. Utiliza \texttt{GroupNorm} para
+    estabilidade com tamanhos de lote reduzidos ($B = 2$ ou $B = 4$), compatíveis
+    com a GPU disponível (6\,GB VRAM). Desempenha o papel de \textit{baseline}
+    convolucional.
+
+  \item[SegFormer~\cite{segformer}:] Codificador hierárquico baseado em
+    \textit{Mix Transformers} (MiT) com decodificador leve \textit{All-MLP}.
+    Modela relações espaciais de longo alcance e extrai características em
+    múltiplas escalas. A configuração utilizada corresponde ao MiT-B0 com
+    profundidades $[2, 2, 2, 2]$ e dimensões $[32, 64, 160, 256]$.
+
+  \item[Mask2Former~\cite{mask2former}:] Arquitetura baseada em consultas de
+    máscaras (\textit{Masked Attention}), com \textit{backbone} Swin Transformer.
+    Suporta segmentação semântica, de instâncias e panóptica sob uma formulação
+    unificada. Possui maior complexidade computacional.
+\end{description}
+
+As três arquiteturas foram adaptadas para receber entradas multicanais
+($C = 4$ campos físicos) e produzir \textit{logits} na resolução espacial
+nativa do campo de entrada.
+
+
+% ===================================================================
+\section{Metodologia Implementada}
+% ===================================================================
+
+\subsection{Construção do Ground Truth Físico}
+
+O \textit{ground truth} é derivado analiticamente das propriedades físicas
+dos campos simulados, sem depender de anotação manual. Para o dataset
+\texttt{viscoelastic\_instability} (7~regimes físicos, subconjunto de ~23\,GB),
+o critério de segmentação identifica \textbf{regiões de alta extensão
+polimérica}, caracterizadas pelo traço elevado do tensor de conformação:
+
+\begin{equation}
+  \mathbf{M}(x,y,t) =
+  \begin{cases}
+    1, & \text{se } \text{tr}(\mathbf{C}^*)(x,y,t) > \tau_C \\
+    0, & \text{caso contrário}
+  \end{cases}
+  \label{eq:gt_viscoelastic}
+\end{equation}
+
+\noindent onde $\text{tr}(\mathbf{C}^*) = C_{xx}^* + C_{yy}^*$ é o traço do
+tensor de conformação polimérica 2D e $\tau_C$ é o percentil~75 da distribuição
+de $\text{tr}(\mathbf{C}^*)$ calculado individualmente para cada quadro temporal.
+
+O traço do tensor de conformação quantifica a extensão média das cadeias
+poliméricas: valores elevados indicam regiões onde os polímeros estão
+significativamente estirados pela deformação do escoamento, o que é a
+assinatura fundamental das instabilidades elasto-inerciais.
+
+A proporção resultante da classe positiva é de aproximadamente 25\%, o que
+caracteriza um desbalanceamento moderado adequado para segmentação binária.
+
+Adicionalmente, foram implementados geradores de \textit{ground truth} para
+outros datasets:
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{euler\_multi\_quadrants:} sensor de ondas de choque baseado em
+    gradiente relativo de pressão e divergência negativa da velocidade.
+  \item \textbf{turbulent\_radiative\_layer\_2D:} segmentação de nuvens densas
+    resfriadas por instabilidade térmica radiativa ($\rho > \tau_\rho$ e
+    $T < \tau_T$).
+\end{itemize}
+
+\subsection{Métodos de Pré-Processamento ($P_1$ a $P_{10}$)}
+
+Dez métodos de pré-processamento foram implementados, divididos em duas
+categorias. A Tabela~\ref{tab:preprocessing} resume cada método.
+
+\begin{table}[H]
+\centering
+\caption{Métodos de pré-processamento implementados.}
+\label{tab:preprocessing}
+\begin{tabularx}{\textwidth}{c l l X}
+\toprule
+\textbf{ID} & \textbf{Método} & \textbf{Categoria} & \textbf{Descrição} \\
+\midrule
+$P_1$ & Z-score                   & Numérico    & $\tilde{x} = (x - \mu) / (\sigma + \varepsilon)$ \\
+$P_2$ & Normalização RMS          & Numérico    & $\tilde{x} = x / (\sqrt{\mathbb{E}[x^2]} + \varepsilon)$ \\
+$P_3$ & Normalização Robusta      & Numérico    & $(x - \text{mediana}) / \text{IQR}$ \\
+$P_4$ & Min-Max                   & Numérico    & Reescalonamento para $[0,\,1]$ \\
+$P_5$ & Percentile Clipping       & Numérico    & Truncamento nos percentis $[1,\,99]$ \\
+$P_6$ & Filtro Gaussiano          & Espacial    & Suavização isotrópica com kernel $G_\sigma$ (após Z-score) \\
+$P_7$ & Filtro de Mediana         & Espacial    & Redução de ruído impulsivo (após Z-score) \\
+$P_8$ & Filtro Bilateral          & Espacial    & Suavização com preservação de bordas (após Z-score) \\
+$P_9$ & Difusão Anisotrópica      & Espacial    & Equação de Perona-Malik (após Z-score) \\
+$P_{10}$ & Wavelets (BayesShrink) & Multiescala & Limiarização suave de alta frequência (após Z-score) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent\textbf{Garantia contra vazamento de dados:} todos os normalizadores
+numéricos ($P_1$ a $P_5$) possuem interface \texttt{fit(train)} / \texttt{transform(x)},
+assegurando que parâmetros estatísticos (médias, RMS, desvios, percentis) sejam
+estimados \textit{exclusivamente} nos dados de treinamento.
+
+\subsection{Métodos de Pós-Processamento ($\text{BASELINE}$ + $Q_1$ a $Q_5$)}
+
+Conforme o protocolo padronizado, além da linha de base (\textit{baseline}) sem
+pós-processamento ($\tau = 0{,}5$), cinco métodos de pós-processamento operam
+sobre os mapas de probabilidade contínuos $P(\mathbf{M}=1 \mid \mathbf{X}) \in [0,\,1]$,
+com hiperparâmetros calibrados na validação e congelados para o teste.
+A Tabela~\ref{tab:postprocessing} resume cada método.
+
+\begin{table}[H]
+\centering
+\caption{Métodos de pós-processamento do protocolo padrão.}
+\label{tab:postprocessing}
+\begin{tabularx}{\textwidth}{c l X}
+\toprule
+\textbf{ID} & \textbf{Método} & \textbf{Descrição} \\
+\midrule
+BASELINE & Limiarização fixa          & $M = \mathbb{I}(P \ge 0{,}5)$ sem ajuste \\
+$Q_1$ & Otimização de limiar          & Seleção de $\tau^* \in [0{,}35;\,0{,}65]$ na validação \\
+$Q_2$ & Abertura morfológica          & Erosão $\to$ dilatação ($r \in \{1,2\}$, remove ilhas espúrias) \\
+$Q_3$ & Fechamento morfológico        & Dilatação $\to$ erosão ($r \in \{1,2\}$, preenche microporos) \\
+$Q_4$ & Filtragem por componentes conexos & Remove componentes com área $< A_{\min}$ ($A_{\min} \in \{8,16,32,64\}$) \\
+$Q_5$ & Consistência temporal (EMA)   & $\tilde{P}_t = \alpha P_t + (1-\alpha)\tilde{P}_{t-1}$ ($\alpha \in \{0{,}5;\,0{,}7;\,0{,}85\}$) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Métricas de Avaliação}
+
+\subsubsection{Métricas Espaciais}
+
+Quatro métricas de segmentação binária são calculadas:
+
+\begin{align}
+  \text{IoU} &= \frac{\text{TP}}{\text{TP} + \text{FP} + \text{FN}}, \label{eq:iou} \\[4pt]
+  \text{Dice} &= \frac{2 \cdot \text{TP}}{2 \cdot \text{TP} + \text{FP} + \text{FN}}, \label{eq:dice} \\[4pt]
+  \text{Precision} &= \frac{\text{TP}}{\text{TP} + \text{FP}}, \label{eq:precision} \\[4pt]
+  \text{Recall} &= \frac{\text{TP}}{\text{TP} + \text{FN}}. \label{eq:recall}
+\end{align}
+
+\subsubsection{Métricas Temporais}
+
+Para avaliar a coerência das máscaras entre passos de tempo consecutivos:
+
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{IoU Temporal:} IoU médio entre $\mathbf{M}_t$ e $\mathbf{M}_{t-1}$ ao
+    longo da trajetória.
+  \item \textbf{Variação de Área:} diferença relativa da área segmentada entre
+    quadros consecutivos.
+  \item \textbf{Deslocamento do Centroide:} distância euclidiana entre os
+    centroides das máscaras em quadros consecutivos.
+\end{itemize}
+
+\subsection{Estratégia de Desacoplamento Computacional}
+
+Para viabilizar a avaliação das 1.650~combinações (e respectivas linhas de base)
+sem redundância, o \textit{pipeline} separa o treinamento da avaliação de pós-processamento:
+
+\begin{enumerate}[leftmargin=2em]
+  \item Para cada par (pré-processamento $P_i$, arquitetura $A_j$), o modelo é
+    treinado \textbf{uma única vez} por 20~épocas fixas, salvando o melhor
+    \textit{checkpoint} (\texttt{best\_model.pt}) na validação.
+  \item Os mapas de probabilidade contínuos são salvos em disco (\texttt{.npz}).
+  \item Os hiperparâmetros de $Q_1$ a $Q_5$ são calibrados na validação e
+    avaliados no conjunto de teste sem reinferência.
+\end{enumerate}
+
+Assim, o número de treinamentos necessários por dataset é:
+\begin{equation}
+  N_{\text{treinos}} = 10\;(\text{pré-proc.}) \times 3\;(\text{arquiteturas}) = 30,
+\end{equation}
+totalizando $330$~treinamentos nos 11~datasets, enquanto as
+$10 \times 3 \times 5 = 150$ avaliações de pós-processamento por dataset
+executam em segundos via operações vetorizadas em CPU.
+
+
+% ===================================================================
+\section{Implementação}
+% ===================================================================
+
+\subsection{Estrutura do Código}
+
+O projeto foi implementado em Python com PyTorch e organizado em módulos
+independentes, totalizando mais de 1.700 linhas de código-fonte distribuídas em
+18~arquivos:
+
+\begin{lstlisting}[language=bash,caption={Estrutura de diretórios do projeto.}]
+Projeto PDI/
+  src/
+    data/
+      well_loader.py          # Leitor HDF5 e Dataset PyTorch
+      ground_truth/
+        euler.py              # GT para ondas de choque
+        turbulent_radiative.py # GT para nuvens radiativas
+        viscoelastic.py       # GT para extensao polimerica
+    preprocessing/
+      numerical.py            # P1 a P5
+      spatial.py              # P6 a P10
+    models/
+      __init__.py             # Fabrica build_model()
+      unet.py                 # U-Net com GroupNorm
+      segformer_wrapper.py    # SegFormer (Transformers/HF)
+      mask2former_wrapper.py  # Mask2Former (Transformers/HF)
+    postprocessing/
+      morphological.py        # Q1 a Q7
+      refinement.py           # Q8 (Watershed) e Q9 (CRF leve)
+      temporal.py             # Q10 (EMA temporal)
+    metrics/
+      segmentation.py         # IoU, Dice, Precision, Recall
+      temporal.py             # Consistencia temporal
+    pipeline/
+      trainer.py              # Treinamento AMP + BCE-Dice Loss
+      grid_evaluator.py       # Avaliacao grid Q1-Q10
+    runner/
+      run_experiment.py       # Orquestrador principal
+  scripts/
+    download_viscoelastic_25gb.py       # Download oficial (~23 GB)
+    prepare_viscoelastic_128.py         # Cache 128x128 + manifest.json
+    run_viscoelastic_full.py            # Grid completo (30 treinos)
+    recompute_audit_fixes.py            # Recalculo temporal + por regime
+    run_resolution_pilot_256.py         # Piloto de resolucao 256x256
+    generate_viscoelastic_25gb_figures.py # Geracao de graficos
+  tests/
+    test_components.py        # 10 testes unitarios
+  configs/datasets/           # Metadados YAML do The Well
+  experiments/                # Resultados e figuras
+\end{lstlisting}
+
+\subsection{Ambiente Computacional}
+
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{GPU:} NVIDIA GeForce RTX 2060 --- 6\,GB VRAM, CUDA 12.4.
+  \item \textbf{Linguagem:} Python 3.12.
+  \item \textbf{Framework:} PyTorch 2.6.0 com CUDA, Transformers 5.22.
+  \item \textbf{Otimizações de memória:} \textit{Mixed Precision} (AMP FP16),
+    \texttt{GroupNorm}, tamanho de lote $B \in \{2, 4\}$.
+\end{itemize}
+
+\subsection{Treinamento}
+
+A função de perda combina linearmente duas componentes:
+\begin{equation}
+  \mathcal{L} = \frac{1}{2}\,\mathcal{L}_{\text{BCE}} + \frac{1}{2}\,\mathcal{L}_{\text{Dice}},
+\end{equation}
+onde $\mathcal{L}_{\text{BCE}}$ é a entropia cruzada binária com \textit{logits}
+e $\mathcal{L}_{\text{Dice}} = 1 - \text{Dice}(\sigma(\hat{y}),\,y)$, sendo
+$\sigma$ a função sigmoide.
+
+O otimizador utilizado é o AdamW ($\text{lr} = 10^{-4}$,
+$\text{weight\_decay} = 10^{-4}$), com \textit{gradient clipping} ($\|\nabla\|_2 \le 1{,}0$)
+e 20~épocas fixas de treinamento com seleção do melhor \textit{checkpoint}
+(\texttt{best\_model.pt}) na validação. O escalonamento de gradientes via
+\texttt{torch.amp.GradScaler} garante estabilidade numérica em precisão mista.
+
+
+% ===================================================================
+\section{Resultados Experimentais: \texttt{viscoelastic\_instability} (~23\,GB)}
+% ===================================================================
+
+O protocolo completo foi executado no subconjunto representativo de ~23\,GB do
+dataset \texttt{viscoelastic\_instability} (17~arquivos HDF5 oficiais, teto de
+25\,GB), com redução espacial proporcional da grade original ($512 \times 512$)
+para $128 \times 128$~pixels (interpolação bilinear com \textit{antialiasing} nos
+campos e \textit{nearest-neighbor} nas máscaras, sem \textit{upscaling}).
+
+\subsection{Dados Utilizados}
+
+A entrada consiste em cinco campos físicos empilhados em canais:
+pressão~($p^*$), velocidades horizontal~($u_x^*$) e vertical~($u_y^*$), e os
+componentes planares do tensor de conformação ($C_{xx}^*$ e $C_{yy}^*$).
+
+Os arquivos preservam estritamente a separação oficial por trajetórias e
+cobrem os 7~regimes físicos do benchmark (AH, CAR, EIT e transições para caos e
+não-caos):
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{Treino:} 3~regimes (~12,1\,GB brutos), totalizando \textbf{1.540~quadros} de $128 \times 128$.
+  \item \textbf{Validação:} todos os 7~regimes (~5,45\,GB brutos), totalizando \textbf{680~quadros} de $128 \times 128$.
+  \item \textbf{Teste:} todos os 7~regimes (~5,45\,GB brutos), totalizando \textbf{680~quadros} de $128 \times 128$.
+\end{itemize}
+
+O \textit{ground truth} identifica regiões de alta extensão polimérica
+($\text{tr}(\mathbf{C}^*) = C_{xx}^* + C_{yy}^* > \tau_C$, percentil~75), com
+proporção positiva de 25\%.
+
+A Figura~\ref{fig:campos} apresenta os campos físicos, o \textit{ground truth}
+e os mapas de probabilidade previstos pela melhor U-Net ($P_4$, MinMax) em
+$128 \times 128$~pixels no conjunto de teste.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figs/sample_visualization_viscoelastic.png}
+  \caption{Campos do conjunto de teste de \texttt{viscoelastic\_instability} (23\,GB, $128\times128$).
+    Linha superior: pressão~$p^*$ em 4~amostras de regimes distintos.
+    Linha central: \textit{ground truth} ($\text{tr}(\mathbf{C}^*) > P_{75}$).
+    Linha inferior: mapa de probabilidade previsto pela U-Net ($P_4$).}
+  \label{fig:campos}
+\end{figure}
+
+\subsection{Resultados Quantitativos}
+
+Foram executados todos os 30~treinamentos do \textit{grid} ($P_1\text{--}P_{10}
+\times 3\text{ arquiteturas}$, 20~épocas fixas cada), totalizando
+\textbf{180~avaliações} ($\text{BASELINE} + Q_1\text{--}Q_5$ calibrados na
+validação e congelados para o teste). A Tabela~\ref{tab:results} resume as
+melhores configurações obtidas por arquitetura, além das médias globais de custo
+computacional.
+
+\begin{table}[H]
+\centering
+\caption{Melhores resultados por arquitetura no \textit{grid} completo de \texttt{viscoelastic\_instability} (~23\,GB, $128 \times 128$, 20~épocas, 180~avaliações).}
+\label{tab:results}
+\small
+\begin{tabular}{l l l r r r r r r r}
+\toprule
+\textbf{Arquitetura} & \textbf{Prep.} & \textbf{Pós.} & \textbf{IoU} & \textbf{Dice} &
+\textbf{Prec.} & \textbf{Recall} & \textbf{IoU Temp.} & \textbf{Lat. (ms)} & \textbf{VRAM (MB)} \\
+\midrule
+U-Net       & $P_4$    & $Q_1$ & \textbf{0,9156} & \textbf{0,9560} & \textbf{0,9453} & \textbf{0,9669} & 0,3595 & \textbf{1,96} & 340,4 \\
+U-Net       & $P_{10}$ & $Q_1$ & 0,8998 & 0,9472 & 0,9354 & 0,9593 & 0,3593 & 1,81 & 340,6 \\
+U-Net       & $P_1$    & $Q_1$ & 0,8977 & 0,9461 & 0,9347 & 0,9578 & 0,3615 & 1,89 & 321,7 \\
+\midrule
+SegFormer   & $P_4$    & $Q_4$ & 0,7493 & 0,8567 & 0,8299 & 0,8852 & 0,3697 & 2,58 & \textbf{138,3} \\
+SegFormer   & $P_{10}$ & $Q_4$ & 0,7399 & 0,8505 & 0,8140 & 0,8905 & 0,3806 & 2,13 & 137,8 \\
+\midrule
+Mask2Former & $P_9$    & $Q_2$ & 0,6671 & 0,8003 & 0,7410 & 0,8699 & \textbf{0,4081} & 27,95 & 1595,9 \\
+Mask2Former & $P_8$    & $Q_1$ & 0,2879 & 0,4471 & 0,2881 & 0,9978 & 0,9305 & 27,68 & 1596,1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textit{Nota:} Os resultados completos das 180~avaliações encontram-se
+em \texttt{experiments/viscoelastic\_25gb/master\_results.csv}. Os valores de
+\textbf{IoU Temp.} são calculados respeitando estritamente as fronteiras entre
+trajetórias (sem cruzar transições entre regimes físicos distintos).
+
+\subsection{Métricas por Classe e por Regime Físico}
+
+A Tabela~\ref{tab:regimes} detalha o desempenho das melhores configurações de
+cada arquitetura por classe (\textit{foreground} $\text{tr}(\mathbf{C}^*) > P_{75}$,
+\textit{background} e $\text{mIoU}_{\text{macro}}$) e ao longo dos 7~regimes
+físicos presentes no conjunto de teste. Ressalta-se que o conjunto de treino
+contém apenas 3~regimes (AH, \texttt{transtochaos\_EIT\_SAR} e
+\texttt{transtononchaos\_EIT\_L}), de modo que CAR e EIT representam avaliação
+\textit{out-of-distribution}.
+
+\begin{table}[H]
+\centering
+\caption{Desempenho por classe e por regime físico no conjunto de teste de \texttt{viscoelastic\_instability} (680~quadros, 7~regimes).}
+\label{tab:regimes}
+\small
+\begin{tabular}{l r r r r}
+\toprule
+\textbf{Regime / Escopo} & \textbf{Quadros} & \textbf{U-Net ($P_4{+}Q_1$)} & \textbf{SegFormer ($P_4{+}Q_4$)} & \textbf{Mask2Former ($P_9{+}Q_2$)} \\
+\midrule
+Global — $\text{IoU}_{\text{fg}}$ (Extensão) & 680 & \textbf{0,9156} & 0,7493 & 0,6671 \\
+Global — $\text{IoU}_{\text{bg}}$ (Fundo)    & 680 & \textbf{0,9707} & 0,9050 & 0,8614 \\
+Global — $\text{mIoU}_{\text{macro}}$        & 680 & \textbf{0,9431} & 0,8272 & 0,7643 \\
+\midrule
+\texttt{AH}                                  &  40 & \textbf{0,9988} & 0,9888 & 0,9826 \\
+\texttt{CAR} (OOD)                           & 180 & \textbf{0,8625} & 0,6762 & 0,5767 \\
+\texttt{EIT} (OOD)                           & 180 & \textbf{0,8609} & 0,6713 & 0,5741 \\
+\texttt{transtochaos\_EIT\_L}                &  80 & \textbf{0,9827} & 0,8486 & 0,7824 \\
+\texttt{transtochaos\_EIT\_SAR}              &  60 & \textbf{0,9710} & 0,8156 & 0,7466 \\
+\texttt{transtononchaos\_EIT\_L}             &  60 & \textbf{0,9901} & 0,8476 & 0,7810 \\
+\texttt{transtononchaos\_EIT\_SAR}           &  80 & \textbf{0,9763} & 0,8172 & 0,7571 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Análise Comparativa por Pré-Processamento e Arquitetura}
+
+A Figura~\ref{fig:iou_comp} apresenta o melhor IoU no conjunto de teste para
+cada pré-processamento ($P_1$ a $P_{10}$) e arquitetura.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figs/iou_comparison.pdf}
+  \caption{Melhor IoU por pré-processamento ($P_1$–$P_{10}$) e arquitetura no
+    conjunto completo de \texttt{viscoelastic\_instability} (23\,GB, $128\times128$).}
+  \label{fig:iou_comp}
+\end{figure}
+
+A U-Net dominou consistentemente todas as 10~técnicas de pré-processamento
+(IoU médio de $0{,}8867$ no \textit{baseline}), atingindo o pico global de
+\textbf{IoU = 0,9156} (\textbf{Dice = 0,9560}) com $P_4$ (MinMax) seguido de
+$P_{10}$ (Wavelet, IoU $= 0{,}8998$) e $P_1$ (Z-score, IoU $= 0{,}8977$).
+O SegFormer (MiT-B0) alcançou \textbf{IoU = 0,7493} (Dice $= 0{,}8567$) também
+com $P_4$, mantendo estabilidade em torno de $0{,}73\text{--}0{,}75$ nos demais
+pré-processamentos (exceto $P_3$ Robusto, $0{,}6964$). Já o Mask2Former
+permaneceu em torno de $0{,}22\text{--}0{,}29$ na maior parte do \textit{grid},
+mas rompeu o platô na época~20 com $P_9$ (Difusão Anisotrópica), alcançando
+\textbf{IoU = 0,6671} (Dice $= 0{,}8003$).
+
+\subsection{Efeito do Pós-Processamento}
+
+A Figura~\ref{fig:unet_metrics} detalha as métricas da U-Net ($P_4$) ao longo de
+$\text{BASELINE}$ e $Q_1\text{--}Q_5$.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figs/unet_metrics.pdf}
+  \caption{U-Net ($P_4$ MinMax): impacto do pós-processamento nas métricas de
+    segmentação (23\,GB, $128\times128$).}
+  \label{fig:unet_metrics}
+\end{figure}
+
+Observações sobre o pós-processamento nas 180~avaliações:
+\begin{itemize}[leftmargin=2em]
+  \item $Q_1$ (calibração de limiar) e $Q_4$ (remoção de pequenos componentes)
+    preservaram ou elevaram levemente o IoU da U-Net ($0{,}8867 \to 0{,}8871$ na
+    média global; $0{,}9150 \to 0{,}9156$ em $P_4$) e do SegFormer
+    ($0{,}7319 \to 0{,}7323$).
+  \item $Q_2$ (abertura morfológica) e $Q_3$ (fechamento morfológico) degradaram
+    a U-Net na média ($0{,}8867 \to 0{,}8236$ e $0{,}8444$, respectivamente),
+    pois erodem ou fundem filamentos finos de estiramento polimérico na escala
+    $128\times128$.
+  \item No Mask2Former, os métodos $Q_1\text{--}Q_5$ elevaram o IoU médio de
+    $0{,}2368$ (\textit{baseline}) para $0{,}2869$ ($Q_3$).
+\end{itemize}
+
+\subsection{Comparação Média por Pós-Processamento}
+
+A Figura~\ref{fig:temporal} compara o IoU médio (sobre $P_1\text{--}P_{10}$)
+por método de pós-processamento para as três arquiteturas.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figs/temporal_consistency.pdf}
+  \caption{IoU médio sobre $P_1$–$P_{10}$ por método de pós-processamento
+    (180~avaliações em \texttt{viscoelastic\_instability}, 23\,GB).}
+  \label{fig:temporal}
+\end{figure}
+
+\subsection{Custo Computacional}
+
+A Figura~\ref{fig:cost} compara a latência média de inferência por quadro (ms)
+e o pico médio de memória VRAM (MB) medidos na RTX~2060 (6\,GB) ao longo dos
+30~treinamentos.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figs/computational_cost.pdf}
+  \caption{Custo computacional médio por arquitetura em $128 \times 128$
+    (RTX~2060, 6\,GB VRAM): latência de inferência e pico de VRAM.}
+  \label{fig:cost}
+\end{figure}
+
+A U-Net apresentou a menor latência média (\textbf{1,94\,ms/quadro}) com
+336,7\,MB de pico médio de VRAM. O SegFormer obteve o menor consumo de memória
+(\textbf{137,4\,MB} de VRAM) com latência de 2,44\,ms/quadro. O Mask2Former
+exigiu 28,92\,ms/quadro ($14{,}9\times$ mais lento que a U-Net) e 1.599,2\,MB de
+VRAM devido ao \textit{padding} interno para $224\times224$ do \textit{backbone}
+Swin e às 100~\textit{queries}.
+
+\subsection{Piloto de Resolução Espacial ($128 \times 128$ vs.\ $256 \times 256$)}
+
+Conforme a Seção~3 do protocolo experimental, foi executado um estudo piloto
+comparando a resolução padrão do protocolo ($128 \times 128$\,px) com uma
+resolução de referência mais alta ($256 \times 256$\,px) utilizando exatamente os
+mesmos \textit{splits} oficiais e a melhor configuração (U-Net + $P_4$ MinMax,
+20~épocas). A Tabela~\ref{tab:pilot256} e a Figura~\ref{fig:pilot256}
+apresentam os resultados quantitativos e visuais.
+
+\begin{table}[H]
+\centering
+\caption{Comparação de resolução espacial na U-Net + $P_4$ (20~épocas, \texttt{viscoelastic\_instability} 23\,GB).}
+\label{tab:pilot256}
+\small
+\begin{tabular}{l r r r r r}
+\toprule
+\textbf{Resolução} & \textbf{IoU (Baseline)} & \textbf{Melhor IoU} & \textbf{Melhor Dice} & \textbf{Latência (ms)} & \textbf{VRAM Pico} \\
+\midrule
+$128 \times 128$\,px (Protocolo) & 0,9150 & 0,9156 ($Q_1$) & 0,9560 & \textbf{1,96} & \textbf{340,4\,MB} \\
+$256 \times 256$\,px (Piloto)    & \textbf{0,9573} & \textbf{0,9588} ($Q_5$) & \textbf{0,9790} & 6,98 & 531,1\,MB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figs/resolution_pilot_128_vs_256.png}
+  \caption{Comparação visual entre $128 \times 128$\,px e $256 \times 256$\,px
+    no quadro de teste \#130 (U-Net + $P_4$).}
+  \label{fig:pilot256}
+\end{figure}
+
+O ganho de $+4{,}32$~pontos percentuais de IoU em $256 \times 256$ decorre da
+melhor definição de filamentos poliméricos finos, ao custo de $3{,}56\times$
+maior latência de inferência ($1{,}96 \to 6{,}98$\,ms/quadro), $1{,}56\times$
+mais VRAM e $4\times$ maior ocupação em memória RAM. Como a escala
+$128 \times 128$ já atinge IoU $= 0{,}9156$ e preserva fielmente as estruturas
+físicas de interesse, valida-se a adoção de $128 \times 128$\,px como padrão
+computacionalmente viável para o \textit{grid} completo de 30~treinamentos.
+
+
+% ===================================================================
+\section{Validação e Testes}
+% ===================================================================
+
+Foram implementados 10~testes unitários automatizados em \texttt{tests/test\_components.py} que validam:
+
+\begin{enumerate}[leftmargin=2em]
+  \item \textit{Forward pass} das 3~arquiteturas em $128\times128$ (incluindo \textit{padding/crop} do Mask2Former).
+  \item Estabilidade numérica do Mask2Former sob AMP FP16 em GPU CUDA (sem \texttt{NaN}/\texttt{inf}).
+  \item Reamostragem espacial proporcional (\texttt{downsample\_to\_max\_dim}, teto 128\,px, sem \textit{upscaling}).
+  \item Métricas binárias (IoU, Dice, Precision, Recall) incluindo suporte a \texttt{valid\_mask}.
+  \item Os 5~pré-processamentos numéricos ($P_1$ a $P_5$, incluindo RMS em $P_2$) e os 5~filtros espaciais ($P_6$ a $P_{10}$).
+  \item Calibração na validação e avaliação do \textit{grid} $\text{BASELINE} + Q_1\text{--}Q_5$.
+  \item Isolamento estrito de fronteiras entre trajetórias no filtro EMA temporal ($Q_5$) e nas métricas temporais (\texttt{test\_temporal\_trajectory\_isolation}).
+  \item Funcionalidade do gerador de \textit{ground truth} e execução em GPU CUDA.
+\end{enumerate}
+
+Todos os testes passaram com sucesso (\texttt{pytest}: 10/10).
+
+
+% ===================================================================
+\section{Discussão}
+% ===================================================================
+
+Os resultados do \textit{grid} completo em \texttt{viscoelastic\_instability}
+(~23\,GB, $128\times128$\,px, 20~épocas, 180~avaliações) permitem as seguintes
+observações:
+
+\begin{enumerate}[leftmargin=2em]
+  \item A \textbf{U-Net convolucional} manteve desempenho de ponta mesmo na
+    avaliação multirregime com 2.900~quadros (IoU $= 0{,}9156$, Dice $= 0{,}9560$
+    com $P_4 + Q_1$), aliando a melhor acurácia à menor latência média
+    (1,94\,ms/quadro).
+
+  \item O \textbf{SegFormer} atingiu IoU $= 0{,}7493$ ($P_4 + Q_4$) com o menor
+    consumo médio de VRAM (137,4\,MB), mostrando-se mais sensível à diversidade
+    de regimes físicos do que no piloto restrito a AH.
+
+  \item O \textbf{Mask2Former} convergiu apenas parcialmente na maior parte dos
+    pré-processamentos, mas atingiu IoU $= 0{,}6671$ (Dice $= 0{,}8003$) com
+    $P_9$ (Difusão Anisotrópica), indicando que a suavização preservadora de
+    bordas facilita a convergência das \textit{queries} em 20~épocas.
+
+  \item Os filtros morfológicos $Q_2$ e $Q_3$ degradaram a U-Net em $128\times128$
+    por erodir ou fundir filamentos finos, enquanto $Q_1$ (calibração de
+    limiar) e $Q_4$ (componentes conexos) preservaram ou elevaram o IoU.
+\end{enumerate}
+
+
+% ===================================================================
+\section{Próximas Etapas}
+% ===================================================================
+
+\begin{enumerate}[leftmargin=2em]
+  \item \textbf{Análise estatística com múltiplas sementes:} repetição das
+    melhores configurações da U-Net, SegFormer e Mask2Former em
+    \texttt{viscoelastic\_instability} com diferentes sementes para intervalos de
+    confiança.
+
+  \item \textbf{Integração com os demais grupos:} consolidação dos CSVs
+    padronizados dos 11~datasets da turma para análise comparativa global do
+    protocolo ($1.650$~combinações).
+\end{enumerate}
+
+
+% ===================================================================
+\section{Conclusões}
+% ===================================================================
+
+A infraestrutura experimental foi integralmente validada ($10/10$ testes
+passando) e todo o \textit{grid} experimental atribuído ao \textbf{Grupo~11}
+no dataset \texttt{viscoelastic\_instability} (~23\,GB, 7~regimes físicos,
+30~treinamentos, 180~avaliações) foi concluído conforme o protocolo. A U-Net
+com normalização MinMax ($P_4$) e calibração de limiar ($Q_1$) liderou com
+\textbf{IoU = 0,9156} ($\text{mIoU}_{\text{macro}} = 0{,}9431$,
+\textbf{Dice = 0,9560}) e apenas 1,96\,ms/quadro, mantendo $\text{IoU} > 0{,}86$
+mesmo nos regimes turbulentos não vistos no treino (CAR e EIT).
+
+
+% ===================================================================
+% Referências
+% ===================================================================
+\begin{thebibliography}{9}
+
+\bibitem{thewell}
+  McCabe, M.\ et al.
+  \textit{The Well: a Large-Scale Collection of Diverse Physics Simulations
+  for Foundation Model Research}.
+  Polymathic AI, 2024.
+  Disponível em: \url{https://polymathic-ai.org/the_well/}.
+
+\bibitem{unet}
+  Ronneberger, O.; Fischer, P.; Brox, T.
+  \textit{U-Net: Convolutional Networks for Biomedical Image Segmentation}.
+  In: MICCAI, 2015.
+  arXiv: \url{https://arxiv.org/abs/1505.04597}.
+
+\bibitem{segformer}
+  Xie, E.\ et al.
+  \textit{SegFormer: Simple and Efficient Design for Semantic Segmentation
+  with Transformers}.
+  In: NeurIPS, 2021.
+  arXiv: \url{https://arxiv.org/abs/2105.15203}.
+
+\bibitem{mask2former}
+  Cheng, B.; Misra, I.; Schwing, A.~G.; Kirillov, A.; Girdhar, R.
+  \textit{Masked-attention Mask Transformer for Universal Image Segmentation}.
+  In: CVPR, 2022.
+  arXiv: \url{https://arxiv.org/abs/2112.01527}.
+
+\bibitem{fenep}
+  Dubief, Y.; Terrapon, V.~E.; Soria, J.
+  \textit{On the mechanism of elasto-inertial turbulence}.
+  Physics of Fluids, v.~25, n.~11, 2013.
+
+\end{thebibliography}
+
+\end{document}
