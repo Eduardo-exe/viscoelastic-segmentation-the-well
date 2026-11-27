@@ -14,7 +14,8 @@ data/raw/
 *.h5
 *.npy
 
-# Auxiliares LaTeX
+# Relatórios e auxiliares LaTeX
+relatorio/
 relatorio/*.aux
 relatorio/*.log
 relatorio/*.out

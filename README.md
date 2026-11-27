@@ -45,10 +45,6 @@ Projeto PDI/
 │   │   ├── master_results.csv                  # 180 avaliações completas (esquema do protocolo)
 │   │   └── per_regime_and_class_metrics.csv    # Métricas por classe e pelos 7 regimes
 │   └── resolution_pilot_256/master_results.csv # Resultados do piloto 256x256
-├── relatorio/
-│   ├── relatorio_final.pdf                     # Relatório final compilado (16 páginas)
-│   ├── relatorio_final.tex                     # Fonte LaTeX
-│   └── figs/                                   # Gráficos e visualizações geradas
 ├── scripts/
 │   ├── download_viscoelastic_25gb.py           # Download oficial (~23 GB) via Hugging Face
 │   ├── prepare_viscoelastic_128.py             # Cache 128x128 e manifest.json
@@ -83,15 +79,13 @@ PYTHONPATH=. python scripts/prepare_viscoelastic_128.py
 # 3. Executar o grid completo (30 treinamentos / 180 avaliações, com auto-resume)
 PYTHONPATH=. python scripts/run_viscoelastic_full.py
 
-# 4. Gerar figuras e compilar relatório final
+# 4. Gerar figuras
 PYTHONPATH=. python scripts/generate_viscoelastic_25gb_figures.py
-cd relatorio && pdflatex relatorio_final.tex && pdflatex relatorio_final.tex
 ```
 
 ---
 
 ## Entregáveis Principais
 
-- **Relatório Final (PDF):** [`relatorio/relatorio_final.pdf`](relatorio/relatorio_final.pdf)
 - **Tabela Master (180 avaliações):** [`experiments/viscoelastic_25gb/master_results.csv`](experiments/viscoelastic_25gb/master_results.csv)
 - **Métricas por Regime/Classe:** [`experiments/viscoelastic_25gb/per_regime_and_class_metrics.csv`](experiments/viscoelastic_25gb/per_regime_and_class_metrics.csv)
