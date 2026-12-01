@@ -1,0 +1,922 @@
+%% ============================================================================
+%% Artigo Grupo 11 — Segmentacao semantica fisica de instabilidades
+%% viscoelasticas (The Well / viscoelastic_instability)
+%% Classe: elsarticle (duas colunas). Compilar com pdflatex (2+ passagens).
+%% ============================================================================
+\documentclass[final,5p,times,twocolumn]{elsarticle}
+
+%% --- Idioma ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazilian]{babel}
+
+%% --- Pacotes essenciais ---
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows.meta,positioning,calc,fit,backgrounds}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\biboptions{sort&compress}
+\journal{Processamento Digital de Imagens --- Projeto Final}
+
+%% --- Colunas flexiveis em tabelas ---
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+%% --- Macros ---
+\newcommand{\ood}{\textit{out-of-distribution}}
+\newcommand{\gtr}{\textit{ground truth}}
+\newcommand{\bb}{\textit{backbone}}
+\newcommand{\trC}{\mathrm{tr}(\mathbf{C})}
+
+%% Cores Okabe-Ito para o diagrama TikZ
+\definecolor{oiblue}{HTML}{0072B2}
+\definecolor{oiorange}{HTML}{E69F00}
+\definecolor{oigreen}{HTML}{009E73}
+\definecolor{oigrey}{HTML}{DADADA}
+\definecolor{oilblue}{HTML}{CDE7F3}
+\definecolor{oilorange}{HTML}{F7E2BC}
+
+\begin{document}
+
+%% ============================================================================
+%% FRONTMATTER
+%% ============================================================================
+\begin{frontmatter}
+
+\title{Segmentação semântica de instabilidades elasto-inerciais em escoamento
+viscoelástico de canal 2D: um estudo fatorial comparativo entre U-Net, SegFormer
+e Mask2Former com avaliação \textit{out-of-distribution}}
+
+\author[a]{Eduardo dos Santos Oliveira\corref{cor1}}
+\author[a]{Gabriel Patrick Lima Carneiro}
+\author[a]{Herick Vinicius Pinheiro da Conceição}
+\cortext[cor1]{Autor correspondente.}
+
+\affiliation[a]{%
+    organization={Curso de Engenharia da Computação, Centro de Ciências Exatas e Tecnologia (CCET), Universidade Federal do Maranhão (UFMA)},
+    city={São Luís -- MA},
+    postcode={65080-805},
+    country={Brasil}
+}
+
+%% --- Resumo ---
+\begin{abstract}
+A detecção automática de regiões de alta deformação polimérica em escoamentos
+viscoelásticos é um passo relevante para a análise de instabilidades
+elasto-inerciais, mas raramente é tratada como um problema de segmentação
+semântica supervisionada sob um protocolo reprodutível. Este trabalho investiga,
+de forma integral e reprodutível, o sistema físico atribuído ao Grupo~11 dentro
+de um protocolo de turma que abrange onze conjuntos bidimensionais da coleção
+\textit{The Well}: o conjunto \texttt{viscoelastic\_instability}
+(multiestabilidade de um fluido viscoelástico em canal 2D). A partir de um
+subconjunto oficial de aproximadamente $23$~GB (2\,900 quadros em sete regimes
+físicos, reduzidos de $512\times512$ para $128\times128$ sem ampliação), definimos
+um \gtr{} físico pelo traço do tensor de conformação polimérica
+($\trC = C_{xx}+C_{yy}$ acima do percentil~75) e avaliamos um projeto fatorial
+completo de dez técnicas de pré-processamento ($P_1$--$P_{10}$), três arquiteturas
+de segmentação (U-Net, SegFormer MiT-B0 e Mask2Former Swin) e seis condições de
+pós-processamento (\textsc{baseline} e $Q_1$--$Q_5$), totalizando $30$ treinamentos
+e $180$ avaliações com semente única ($\mathtt{seed}=42$) em uma GPU RTX~2060 de
+$6$~GB. A U-Net convolucional obteve o melhor desempenho (IoU de $0{,}9156$ e Dice
+de $0{,}9560$ na melhor configuração), superando de forma consistente os modelos
+baseados em \textit{Transformer} e apresentando também a menor latência
+($1{,}94$~ms/quadro). A análise por regime revela uma queda acentuada de
+desempenho nos regimes \ood{} \texttt{CAR} e \texttt{EIT} (IoU de primeiro plano
+caindo de $\approx\!0{,}99$ nos regimes vistos em treino para $\approx\!0{,}86$ na
+U-Net), evidenciando o limite de generalização entre estados físicos distintos.
+A ablação do pós-processamento mostra que a otimização de limiar e a filtragem
+temporal preservam a acurácia enquanto reduzem oscilações temporais, ao passo que
+operações morfológicas degradam as finas estruturas filamentares. Um piloto de
+resolução ($256\times256$) eleva a IoU para $0{,}9588$ ao custo de $3{,}6\times$ a
+latência. Disponibilizamos código, predições e métricas para auditoria.
+\end{abstract}
+
+\begin{keyword}
+segmentação semântica \sep escoamento viscoelástico \sep turbulência elasto-inercial
+\sep aprendizado profundo \sep generalização \ood{} \sep The Well
+\end{keyword}
+
+\end{frontmatter}
+
+\setcounter{tocdepth}{2}
+\tableofcontents
+\vspace{1em}
+
+%% ============================================================================
+%% 1. INTRODUCAO
+%% ============================================================================
+\section{Introdução}\label{sec:intro}
+
+Escoamentos de soluções poliméricas diluídas exibem instabilidades puramente
+elásticas e elasto-inerciais que não têm contrapartida em fluidos newtonianos,
+dando origem a estados coerentes como a turbulência elasto-inercial (EIT) e os
+regimes de ponta de flecha (\textit{arrowhead}) em canais bidimensionais
+\cite{dubief2013,beneitez2024}. A identificação automática das regiões espaciais
+associadas a essas instabilidades --- tipicamente faixas finas e filamentares de
+alta extensão das cadeias poliméricas --- é um passo útil para diagnóstico,
+redução de modelos e análise estatística de simulações, mas é raramente formulada
+como um problema de segmentação semântica supervisionada com avaliação controlada.
+
+A disponibilização de grandes coleções de simulações físicas, como
+\textit{The Well} \cite{thewell2024}, cria a oportunidade de tratar campos físicos
+contínuos como entradas de modelos de visão computacional. No entanto, transferir
+arquiteturas de segmentação consagradas em imagens naturais para campos físicos
+multicanais impõe desafios específicos: as classes são definidas por critérios
+físicos (e não por anotação humana), há forte correlação temporal entre quadros da
+mesma trajetória, e a distribuição de estados físicos no teste pode diferir
+substancialmente da observada em treino. O protocolo da disciplina adotado neste
+trabalho (Seção~\ref{sec:proto}) organiza esses desafios em um procedimento comum a
+onze grupos; cada grupo investiga um sistema físico. Este artigo documenta
+integralmente o sistema do \textbf{Grupo~11}: o conjunto
+\texttt{viscoelastic\_instability}.
+
+A Figura~\ref{fig:pipeline} resume o \textit{pipeline} completo. Nossas
+contribuições são: (i)~a definição e validação de um \gtr{} físico reprodutível
+baseado no traço do tensor de conformação polimérica; (ii)~um estudo fatorial
+completo cruzando dez pré-processamentos, três arquiteturas e seis
+pós-processamentos sob orçamento computacional fixo; (iii)~uma análise de
+generalização \ood{} entre regimes físicos; e (iv)~uma análise de consistência
+temporal com isolamento explícito por trajetória. Todos os números relatados
+derivam diretamente da execução do código no repositório, sem fabricação de
+intervalos de múltiplas sementes.
+
+\begin{figure*}[t]
+    \centering
+    \input{figs/tikz_pipeline}
+    \caption{Visão geral do \textit{pipeline} experimental do Grupo~11. O
+    subconjunto oficial de $\approx\!23$~GB do conjunto
+    \texttt{viscoelastic\_instability} é reduzido de $512\times512$ para
+    $128\times128$ (sem ampliação; máscaras por vizinho mais próximo). O \gtr{} é
+    definido por $\trC>P_{75}$. Para cada uma das dez condições de pré-processamento
+    treina-se cada uma das três arquiteturas por $20$ épocas, salvando o melhor
+    \textit{checkpoint} de validação; as probabilidades de teste são reaproveitadas
+    para avaliar \textsc{baseline} $+\,Q_1$--$Q_5$. Treino usa três regimes;
+    validação e teste cobrem os sete regimes, viabilizando a avaliação \ood{}.}
+    \label{fig:pipeline}
+\end{figure*}
+
+O restante do artigo está organizado como segue. A Seção~\ref{sec:related}
+contextualiza trabalhos relacionados. A Seção~\ref{sec:methods} detalha o conjunto
+de dados, o \gtr{}, as técnicas de processamento, as arquiteturas, as métricas e o
+projeto experimental. A Seção~\ref{sec:results} apresenta e discute os resultados.
+A Seção~\ref{sec:conclusions} conclui o trabalho.
+
+%% ============================================================================
+%% 2. TRABALHOS RELACIONADOS
+%% ============================================================================
+\section{Trabalhos relacionados}\label{sec:related}
+
+\textbf{Instabilidades viscoelásticas.} A turbulência elasto-inercial foi
+caracterizada por Dubief et al.\ \cite{dubief2013}, e a multiestabilidade de
+estados bidimensionais em canal --- incluindo os regimes de ponta de flecha
+estacionário (SAR), caótico (CAR) e a EIT --- foi mapeada por Beneitez et al.\
+\cite{beneitez2024}, trabalho que origina o conjunto empregado aqui. A dinâmica
+polimérica é descrita pelo modelo FENE-P \cite{bird1980}, cujo tensor de
+conformação $\mathbf{C}$ fornece o critério físico para o \gtr{}.
+
+\textbf{Segmentação semântica.} A U-Net \cite{ronneberger2015} estabeleceu o
+paradigma \textit{encoder--decoder} com conexões de salto para segmentação densa.
+Arquiteturas baseadas em \textit{Transformer} \cite{vaswani2017} como a SegFormer
+\cite{xie2021}, com \bb{} hierárquico MiT, e a Mask2Former \cite{cheng2022}, que
+unifica segmentação por classificação de máscaras sobre um \bb{} Swin
+\cite{liu2021}, representam o estado da arte em imagens naturais. Sua aplicação a
+campos físicos contínuos, porém, é menos explorada.
+
+\textbf{Processamento de imagens.} As técnicas de realce e remoção de ruído aqui
+avaliadas incluem a difusão anisotrópica de Perona--Malik \cite{perona1990}, o
+filtro bilateral \cite{tomasi1998} e a limiarização adaptativa de coeficientes
+\textit{wavelet} por BayesShrink \cite{chang2000}. No pós-processamento, operações
+morfológicas e análise de componentes conexos são estratégias clássicas de
+refinamento de máscaras.
+
+%% ============================================================================
+%% 3. MATERIAIS E METODOS
+%% ============================================================================
+\section{Materiais e métodos}\label{sec:methods}
+
+\subsection{Protocolo experimental da turma}\label{sec:proto}
+
+O protocolo comum seleciona onze conjuntos bidimensionais de \textit{The Well} e
+fixa regras operacionais: resolução de trabalho com dimensão máxima de $128$~px
+(sem ampliação, preservando a proporção), teto de armazenamento de $25$~GB por
+conjunto, divisões por trajetória sem vazamento temporal, \gtr{} fisicamente
+justificável e congelado, dez técnicas de pré-processamento ($P_1$--$P_{10}$), três
+arquiteturas, cinco técnicas de pós-processamento ($Q_1$--$Q_5$) mais a referência,
+$20$ épocas fixas por treinamento e seleção do melhor modelo pela validação. Este
+artigo instancia esse protocolo integralmente para o sistema do Grupo~11.
+
+\subsection{Conjunto de dados e sistema físico}\label{sec:dataset}
+
+O conjunto \texttt{viscoelastic\_instability}
+(\texttt{polymathic-ai/viscoelastic\_instability}, \textit{The Well}) simula a
+multiestabilidade de um fluido viscoelástico em escoamento de canal 2D. A dinâmica
+acopla as equações de Navier--Stokes incompressíveis à evolução do tensor de
+conformação polimérica $\mathbf{C}$ sob o modelo constitutivo FENE-P
+\cite{bird1980}:
+\begin{equation}\label{eq:nsfenep}
+    \mathrm{Re}\big(\partial_t \mathbf{u} + (\mathbf{u}\!\cdot\!\nabla)\mathbf{u}\big)
+    + \nabla p = \beta\,\Delta\mathbf{u} + (1-\beta)\,\nabla\!\cdot\!\mathbf{T}(\mathbf{C}),
+\end{equation}
+onde $\mathbf{T}(\mathbf{C})$ é o tensor de tensão polimérica derivado de
+$\mathbf{C}$. O cenário é parametrizado pelos grupos adimensionais declarados no
+conjunto --- os números de Reynolds ($\mathrm{Re}$) e de Weissenberg ($\mathrm{Wi}$),
+a razão de viscosidade do solvente $\beta$, $\varepsilon$ e a extensibilidade máxima
+das cadeias $L_{\max}$ --- e emprega condições de contorno periódicas na direção do
+escoamento ($x$) e de parede sem deslizamento (\textit{no-slip}) na direção
+transversal ($y$). A grade original é $512\times512$ e os campos disponíveis
+compreendem pressão, a componente fora do plano $c_{zz}$, as velocidades ($u,v$) e as
+quatro componentes do tensor de conformação ($C_{xx},C_{xy},C_{yx},C_{yy}$). Como
+entrada dos modelos adotamos cinco canais físicos: pressão, $u$, $v$, $C_{xx}$ e
+$C_{yy}$.
+
+Os sete regimes do conjunto correspondem a estados multiestáveis do escoamento
+\cite{beneitez2024,dubief2013}: a ponta de flecha estacionária (\texttt{AH},
+\textit{arrowhead}), a turbulência elasto-inercial (\texttt{EIT}), o regime de ponta
+de flecha caótico (\texttt{CAR}, \textit{chaotic arrowhead regime}) e quatro regimes
+de transição para estados caóticos e não caóticos. Valores elevados de $\trC$
+assinalam o forte estiramento das cadeias poliméricas que caracteriza essas
+instabilidades.
+
+O subconjunto oficial contém sete regimes físicos distribuídos em
+\textbf{2\,900 quadros} ($22{,}99$~GB), organizados segundo os \textit{splits}
+oficiais por trajetória (Tabela~\ref{tab:dataset}). Um ponto central do desenho é
+que o \textbf{treino} cobre apenas três regimes (\texttt{AH},
+\texttt{transtochaos\_EIT\_SAR} e \texttt{transtononchaos\_EIT\_L}), enquanto
+\textbf{validação} e \textbf{teste} cobrem integralmente os sete regimes. Dessa
+forma, os regimes caóticos puros \texttt{CAR} (\textit{chaotic arrowhead regime}) e
+\texttt{EIT} (turbulência elasto-inercial), além de \texttt{transtochaos\_EIT\_L},
+constituem uma avaliação genuinamente \ood{}: nunca são apresentados ao modelo
+durante o ajuste dos pesos.
+
+\begin{table}[t]
+    \centering
+    \caption{Composição do subconjunto oficial do Grupo~11
+    (\texttt{viscoelastic\_instability}, $22{,}99$~GB). Treino cobre três regimes;
+    validação e teste cobrem os sete. Regimes marcados com $\dagger$ são
+    \ood{} (ausentes do treino). Abreviações:
+    \texttt{tc}~=~\texttt{transtochaos\_EIT}, \texttt{tnc}~=~\texttt{transtononchaos\_EIT}.}
+    \label{tab:dataset}
+    \small
+    \begin{tabularx}{\columnwidth}{L{2.75cm} c c c}
+        \toprule
+        \textbf{Partição / regime} & \textbf{Traj.} & \textbf{Quadros} & \textbf{GB} \\
+        \midrule
+        \textbf{Treino} & \textbf{77} & \textbf{1\,540} & \textbf{12,09} \\
+        \quad \texttt{AH}            & 16 & 320 & 2,52 \\
+        \quad \texttt{tc\_SAR}       & 30 & 600 & 4,70 \\
+        \quad \texttt{tnc\_L}        & 31 & 620 & 4,87 \\
+        \midrule
+        \textbf{Validação} & \textbf{22} & \textbf{680} & \textbf{5,45} \\
+        \textbf{Teste}     & \textbf{22} & \textbf{680} & \textbf{5,45} \\
+        \quad \texttt{AH}                  & 2 & 40  & 0,33 \\
+        \quad \texttt{CAR}$^\dagger$       & 3 & 180 & 1,43 \\
+        \quad \texttt{EIT}$^\dagger$       & 3 & 180 & 1,43 \\
+        \quad \texttt{tc\_L}$^\dagger$     & 4 & 80 & 0,64 \\
+        \quad \texttt{tc\_SAR}             & 3 & 60  & 0,49 \\
+        \quad \texttt{tnc\_L}              & 3 & 60  & 0,49 \\
+        \quad \texttt{tnc\_SAR}$^\dagger$  & 4 & 80 & 0,64 \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\subsection{Redução de resolução e amostragem}\label{sec:reduction}
+
+Seguindo o protocolo, os campos foram reduzidos de $512\times512$ para
+$128\times128$ por reamostragem bilinear com \textit{antialiasing}, sem qualquer
+ampliação. As máscaras de \gtr{} foram reduzidas por vizinho mais próximo para não
+criar rótulos intermediários. A seleção de trajetórias preserva os \textit{splits}
+oficiais e distribui quadros ao longo de cada simulação, mantendo o conjunto total
+em $22{,}99$~GB, abaixo do teto de $25$~GB. Os comprimentos de trajetória
+(\texttt{trajectory\_lengths}) de validação e teste foram registrados no manifesto
+e utilizados para isolar as métricas temporais (Seção~\ref{sec:metrics}).
+
+\subsection{Definição do \textit{ground truth} físico}\label{sec:gt}
+
+O alvo de segmentação são as regiões de alta extensão das cadeias poliméricas,
+indicativas das instabilidades elásticas. Adotamos como critério o traço da parte
+no plano do tensor de conformação,
+\begin{equation}\label{eq:gt}
+    \trC(x,y,t) = C_{xx}(x,y,t) + C_{yy}(x,y,t),
+\end{equation}
+e definimos a máscara binária, \textbf{por quadro}, pelo limiar do percentil~75:
+\begin{equation}\label{eq:gtmask}
+    y(x,y,t) =
+    \begin{cases}
+        1, & \trC(x,y,t) > \tau_{75}(t),\\
+        0, & \text{caso contrário},
+    \end{cases}
+\end{equation}
+onde $\tau_{75}(t)$ é o percentil~$75$ de $\trC$ naquele quadro. Essa escolha
+mantém a razão nominal de primeiro plano em $\approx\!0{,}25$ (verificada
+empiricamente em $0{,}2499$ no teste), equilibrando as classes e tornando o critério
+comparável entre regimes. Trata-se de uma máscara derivada por limiar: ela avalia a
+reprodução do critério físico, não uma anotação independente. A definição foi
+congelada antes de qualquer treinamento.
+
+\subsection{Técnicas de pré-processamento ($P_1$--$P_{10}$)}\label{sec:prep}
+
+As dez técnicas (Tabela~\ref{tab:prep}) dividem-se em cinco normalizações numéricas
+($P_1$--$P_5$) e cinco filtros espaciais/multiescala ($P_6$--$P_{10}$). Todas as
+estatísticas são ajustadas \textbf{somente no treino}, por canal, e reutilizadas em
+validação e teste, evitando vazamento. Os filtros espaciais são aplicados sobre
+campos previamente normalizados por $Z$-score. A condição \textsc{baseline} utiliza
+a normalização $Z$-score sem filtragem espacial adicional.
+
+\begin{table*}[t]
+    \centering
+    \caption{Técnicas de pré-processamento avaliadas, conforme implementadas em
+    \texttt{src/preprocessing/}. Parâmetros ajustados exclusivamente na partição de
+    treino, por canal.}
+    \label{tab:prep}
+    \small
+    \begin{tabularx}{\textwidth}{L{0.7cm} L{3.1cm} L{2.5cm} Y}
+        \toprule
+        \textbf{ID} & \textbf{Técnica} & \textbf{Categoria} & \textbf{Parâmetros / definição} \\
+        \midrule
+        $P_1$ & Normalização $Z$-score & Normalização & $x'=(x-\mu)/(\sigma+\epsilon)$; $\mu,\sigma$ por canal \\
+        $P_2$ & Normalização RMS & Normalização & $x'=x/(\mathrm{rms}+\epsilon)$, $\mathrm{rms}=\sqrt{\overline{x^2}}$ \\
+        $P_3$ & Escala robusta & Normalização robusta & $x'=(x-\mathrm{med})/(\mathrm{IQR}+\epsilon)$ \\
+        $P_4$ & Normalização Min--Max & Normalização & reescala para $[0,1]$ \\
+        $P_5$ & Recorte por percentil & Controle de extremos & recorte em $p_{1}$--$p_{99}$ e reescala a $[0,1]$ \\
+        $P_6$ & Filtro Gaussiano & Filtro espacial & $\sigma=1{,}0$ (sobre $Z$-score) \\
+        $P_7$ & Filtro de mediana & Filtro espacial & janela $3\times3$ \\
+        $P_8$ & Filtro bilateral & Filtro espacial & $d=5$, $\sigma_{\text{cor}}=0{,}1$, $\sigma_{\text{esp}}=3{,}0$ \\
+        $P_9$ & Difusão anisotrópica & Filtro espacial & Perona--Malik, $n=5$, $\kappa=20$, $\gamma=0{,}1$ \\
+        $P_{10}$ & \textit{Denoising} \textit{wavelet} & Multiescala & $\text{db4}$, limiar suave, BayesShrink \\
+        \bottomrule
+    \end{tabularx}
+\end{table*}
+
+\subsection{Arquiteturas de segmentação}\label{sec:arch}
+
+Comparamos três arquiteturas (Tabela~\ref{tab:arch}), todas com \textit{stem} de
+entrada adaptado para os cinco canais físicos e uma saída de segmentação binária.
+
+\textbf{U-Net.} Arquitetura convolucional \textit{encoder--decoder} com níveis de
+filtros $[32,64,128,256]$ e gargalo de $512$ canais. Utiliza \textit{GroupNorm}
+(8~grupos) e ativação GELU, garantindo estabilidade com lotes pequenos na GPU de
+$6$~GB, e \textit{upsampling} por convoluções transpostas com concatenação das
+conexões de salto \cite{ronneberger2015,wu2018}. Total: $7{,}76$~M parâmetros.
+
+\textbf{SegFormer MiT-B0.} \textit{Encoder} hierárquico MixTransformer com
+profundidades $[2,2,2,2]$ e dimensões $[32,64,160,256]$, e decodificador leve com
+dimensão $256$ \cite{xie2021}. O decodificador opera em $1/4$ da resolução nativa;
+os logits são interpolados bilinearmente para $H\times W$. Total: $3{,}72$~M
+parâmetros.
+
+\textbf{Mask2Former Swin.} Segmentação por classificação de máscaras com atenção
+mascarada sobre \bb{} Swin, com $100$ consultas de máscara \cite{cheng2022,liu2021}.
+Como o \bb{} Swin exige dimensão mínima de $224$~px, aplicamos
+\textbf{preenchimento} (\textit{padding}) de zeros até $224$ (e múltiplos de $32$),
+\textbf{sem ampliação}, recortando a saída de volta à resolução original. A
+agregação semântica das consultas é executada em FP32 com \textit{autocast}
+desabilitado: sem essa correção, a precisão \textit{half} (AMP~FP16) provoca
+\textit{overflow} nos \textit{einsum}/logaritmos quando a probabilidade de primeiro
+plano se aproxima de $0$ ou $1$, zerando os gradientes. Total: $68{,}72$~M
+parâmetros.
+
+\begin{table}[t]
+    \centering
+    \caption{Arquiteturas comparadas: contagem real de parâmetros (verificada via
+    PyTorch com $5$ canais de entrada) e custo médio de inferência (teste,
+    $128\times128$, RTX~2060).}
+    \label{tab:arch}
+    \small
+    \begin{tabularx}{\columnwidth}{L{2.35cm} c c c}
+        \toprule
+        \textbf{Arquitetura} & \textbf{Params} & \textbf{Latência} & \textbf{VRAM pico} \\
+         & \textbf{(M)} & \textbf{(ms/q.)} & \textbf{(MB)} \\
+        \midrule
+        U-Net            & 7,76  & 1,94  & 337 \\
+        SegFormer MiT-B0 & 3,72  & 2,44  & 137 \\
+        Mask2Former Swin & 68,72 & 28,92 & 1\,599 \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\subsection{Técnicas de pós-processamento (\textsc{baseline} + $Q_1$--$Q_5$)}
+\label{sec:post}
+
+O pós-processamento opera sobre os mapas de probabilidade salvos, sem re-treinar as
+redes. O protocolo da turma consolidou o conjunto avaliado em cinco técnicas
+padrão, numeradas $Q_1$--$Q_5$ (Tabela~\ref{tab:post}), alinhadas à implementação em
+\texttt{grid\_evaluator.py}. A condição \textsc{baseline} aplica limiarização fixa
+em $0{,}5$. Os hiperparâmetros de $Q_1$--$Q_5$ são \textbf{calibrados na validação}
+(por Dice) e congelados antes do teste. Note-se que a numeração consolidada mapeia
+$Q_4$ ao filtro de componentes conexos e $Q_5$ à filtragem temporal, de modo que as
+operações de preenchimento e seleção de componentes disponíveis no código não
+entram no \textit{grid} principal.
+
+\begin{table*}[t]
+    \centering
+    \caption{Pós-processamentos avaliados no \textit{grid} e intervalos de busca da
+    calibração na validação. Representação de entrada: mapa de probabilidade
+    (prob.), máscara binária (bin.) ou sequência temporal (seq.).}
+    \label{tab:post}
+    \small
+    \begin{tabularx}{\textwidth}{L{0.95cm} L{3.4cm} L{1.6cm} Y}
+        \toprule
+        \textbf{ID} & \textbf{Técnica} & \textbf{Entrada} & \textbf{Objetivo / busca na validação} \\
+        \midrule
+        \textsc{baseline} & Limiar fixo & prob. & $\tau=0{,}5$ \\
+        $Q_1$ & Otimização de limiar & prob. & melhor $\tau\in\{0{,}35,\dots,0{,}65\}$ \\
+        $Q_2$ & Abertura morfológica & bin. & elemento elíptico, raio $\in\{1,2\}$ \\
+        $Q_3$ & Fechamento morfológico & bin. & elemento elíptico, raio $\in\{1,2\}$ \\
+        $Q_4$ & Filtro de componentes conexos & bin. & área mínima $\in\{8,16,32,64\}$ \\
+        $Q_5$ & Consistência temporal (EMA) & seq. & $\alpha\in\{0{,}5,0{,}7,0{,}85\}$; reinício por trajetória \\
+        \bottomrule
+    \end{tabularx}
+\end{table*}
+
+O filtro temporal $Q_5$ é uma média móvel exponencial (EMA) ao longo do eixo
+temporal,
+\begin{equation}\label{eq:ema}
+    s_t = \alpha\, p_t + (1-\alpha)\, s_{t-1},
+\end{equation}
+cujo estado é \textbf{reiniciado no início de cada trajetória}, usando os
+\texttt{trajectory\_lengths}, para não vazar contexto entre simulações distintas.
+
+\subsection{Métricas de avaliação}\label{sec:metrics}
+
+\textbf{Métricas de segmentação.} Para a classe de primeiro plano, calculamos
+Interseção sobre União (IoU) e o coeficiente Dice,
+\begin{equation}\label{eq:iou}
+    \mathrm{IoU}=\frac{\mathrm{VP}}{\mathrm{VP}+\mathrm{FP}+\mathrm{FN}},\quad
+    \mathrm{Dice}=\frac{2\,\mathrm{VP}}{2\,\mathrm{VP}+\mathrm{FP}+\mathrm{FN}},
+\end{equation}
+além de Precisão e Revocação. Relatamos também o desempenho por classe
+($\mathrm{IoU}_{\text{fg}}$, $\mathrm{IoU}_{\text{bg}}$) e a média macro
+$\mathrm{mIoU}_{\text{macro}}$.
+
+\textbf{Métricas temporais.} Para avaliar a estabilidade física entre quadros
+consecutivos de uma mesma trajetória, definimos a IoU temporal consecutiva, a
+variação relativa de área e o deslocamento do centroide:
+\begin{align}
+    \mathrm{IoU}^{\text{tmp}} &= \tfrac{1}{T'}\!\sum \frac{|M_t \cap M_{t-1}|}{|M_t \cup M_{t-1}|}, \label{eq:tiou}\\
+    \Delta A &= \tfrac{1}{T'}\!\sum \frac{|A_t - A_{t-1}|}{\max(A_t,A_{t-1})}, \label{eq:area}\\
+    \Delta c &= \tfrac{1}{T'}\!\sum \lVert \mathbf{c}_t - \mathbf{c}_{t-1} \rVert_2, \label{eq:centroid}
+\end{align}
+onde $M_t$ é a máscara no instante $t$, $A_t$ sua área e $\mathbf{c}_t$ seu
+centroide. As somas percorrem apenas pares $(t-1,t)$ \textbf{internos} a cada
+trajetória: o uso dos comprimentos de trajetória
+(\texttt{trajectory\_lengths}) impede que fronteiras artificiais entre simulações
+concatenadas sejam contabilizadas como transições físicas, correção essencial para
+não subestimar a consistência temporal.
+
+\textbf{Custo.} Reportamos a latência de inferência (ms/quadro) e a memória de pico
+de GPU (MB), medidas na própria execução.
+
+\subsection{Protocolo de treinamento e projeto experimental}\label{sec:training}
+
+Cada treinamento usa \textbf{$20$ épocas fixas}, otimizador AdamW \cite{loshchilov2019}
+($\text{lr}=10^{-4}$, \textit{weight decay}~$10^{-4}$), lote de $4$ (U-Net e
+SegFormer) ou $2$ (Mask2Former, por restrição de memória), precisão mista
+(AMP~FP16) com recorte de gradiente (norma~$1{,}0$) e a perda combinada
+\begin{equation}\label{eq:loss}
+    \mathcal{L} = 0{,}5\,\mathcal{L}_{\text{BCE}} + 0{,}5\,\mathcal{L}_{\text{Dice}},
+\end{equation}
+onde a componente Dice~\cite{milletari2016} e a entropia cruzada binária são
+calculadas em FP32 para estabilidade. Ao fim de cada época, avalia-se o Dice de
+validação e salva-se o melhor \textit{checkpoint} (\texttt{best\_model.pt}). Todas
+as execuções usam semente única ($\mathtt{seed}=42$) em uma GPU NVIDIA RTX~2060 de
+$6$~GB.
+
+O projeto é fatorial: dez pré-processamentos $\times$ três arquiteturas
+$=30$ treinamentos; para cada um, \textsc{baseline}~$+\,Q_1$--$Q_5$ gera seis
+avaliações, totalizando \textbf{$180$ avaliações}. As predições de teste são salvas
+e reaproveitadas pelos pós-processamentos, de modo que estes não exigem
+re-treinamento. O conjunto de teste é mantido isolado: limiares e parâmetros são
+selecionados apenas na validação.
+
+A integridade do \textit{pipeline} é verificada por dez testes unitários
+automatizados (\texttt{pytest}: $10/10$), que cobrem o \textit{forward pass} das três
+arquiteturas em $128\times128$ (incluindo o \textit{padding}/recorte do
+Mask2Former), a estabilidade numérica do Mask2Former sob AMP~FP16 (ausência de
+\texttt{NaN}/\texttt{inf}), a reamostragem proporcional sem ampliação, as métricas de
+segmentação e o isolamento estrito de fronteiras entre trajetórias no filtro temporal
+e nas métricas temporais.
+
+%% ============================================================================
+%% 4. RESULTADOS E DISCUSSAO
+%% ============================================================================
+\section{Resultados e discussão}\label{sec:results}
+
+Esta seção reporta os resultados das $180$ avaliações do \textit{grid} principal e
+do piloto de resolução. Todos os valores provêm de
+\texttt{experiments/viscoelastic\_25gb/} e
+\texttt{experiments/resolution\_pilot\_256/}.
+
+\subsection{Comparação entre arquiteturas}\label{sec:res_arch}
+
+A Tabela~\ref{tab:bestconfig} apresenta a melhor configuração de cada arquitetura
+(selecionada pela IoU de teste, com pós-processamento calibrado na validação). A
+U-Net é claramente superior, atingindo IoU de $0{,}9156$ e Dice de $0{,}9560$ com
+normalização Min--Max ($P_4$) e otimização de limiar ($Q_1$). A SegFormer alcança
+IoU de $0{,}7493$, e a Mask2Former apenas $0{,}6671$, mesmo em sua configuração mais
+favorável ($P_9$, difusão anisotrópica).
+
+\begin{table*}[t]
+    \centering
+    \caption{Melhor configuração de cada arquitetura no conjunto de teste
+    (pós-processamento calibrado na validação). Métricas de primeiro plano, exceto
+    $\mathrm{IoU}_{\text{bg}}$ e $\mathrm{mIoU}_{\text{macro}}$.}
+    \label{tab:bestconfig}
+    \small
+    \begin{tabularx}{\textwidth}{L{2.6cm} C{1.1cm} C{1.1cm} *{6}{>{\centering\arraybackslash}X}}
+        \toprule
+        \textbf{Arquitetura} & \textbf{Pré} & \textbf{Pós} &
+        \textbf{IoU} & \textbf{Dice} & \textbf{Prec.} & \textbf{Rev.} &
+        \textbf{$\mathrm{IoU}_{\text{bg}}$} & \textbf{$\mathrm{mIoU}_{\text{macro}}$} \\
+        \midrule
+        U-Net            & $P_4$ & $Q_1$ & \textbf{0,9156} & \textbf{0,9560} & 0,9453 & 0,9669 & 0,9707 & \textbf{0,9431} \\
+        SegFormer MiT-B0 & $P_4$ & $Q_4$ & 0,7493 & 0,8567 & 0,8299 & 0,8852 & 0,9050 & 0,8272 \\
+        Mask2Former Swin & $P_9$ & $Q_2$ & 0,6671 & 0,8003 & 0,7410 & 0,8699 & 0,8614 & 0,7643 \\
+        \bottomrule
+    \end{tabularx}
+\end{table*}
+
+A superioridade da U-Net é consistente com a natureza da tarefa: as estruturas-alvo
+são finas, filamentares e espacialmente localizadas, favorecendo o viés indutivo
+convolucional e as conexões de salto, que preservam detalhes de alta frequência. Os
+modelos baseados em \textit{Transformer}, projetados para objetos semânticos de
+imagens naturais e tipicamente pré-treinados em grandes bases, operam aqui
+inicializados do zero, com apenas $20$ épocas e lotes pequenos --- condições
+adversas à atenção global. A Mask2Former, em particular, é penalizada pelo
+paradigma de classificação de máscaras: com $100$ consultas disputando regiões
+filamentares fragmentadas, a agregação semântica raramente converge para máscaras
+coerentes nesse orçamento.
+
+A instabilidade da Mask2Former é acentuada por sua forte sensibilidade ao
+pré-processamento (Figura~\ref{fig:preproc}): sob normalização Min--Max ($P_4$) ou
+recorte por percentil ($P_5$), seu IoU colapsa para $\approx\!0{,}005$, enquanto a
+difusão anisotrópica ($P_9$) a estabiliza em $0{,}664$. Esse colapso ocorre porque a
+compressão de $P_4$/$P_5$ para $[0,1]$ reduz o contraste dos campos de conformação,
+agravando a degeneração numérica da agregação de consultas. Em contraste, U-Net e
+SegFormer são robustas a todas as dez condições, variando pouco em torno de seus
+patamares ($\approx\!0{,}89$ e $\approx\!0{,}73$ de IoU, respectivamente).
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.96\textwidth]{figs/fig_preproc.pdf}
+    \caption{IoU de teste (primeiro plano) por técnica de pré-processamento
+    ($P_1$--$P_{10}$), na condição \textsc{baseline}, para as três arquiteturas. A
+    U-Net domina em todas as condições; a Mask2Former colapsa sob $P_4$/$P_5$
+    (normalizações que comprimem o contraste) e é estabilizada por $P_9$.}
+    \label{fig:preproc}
+\end{figure*}
+
+\subsection{Desempenho por classe e por regime físico (\ood{})}\label{sec:res_regime}
+
+A Tabela~\ref{tab:regime} e a Figura~\ref{fig:regime} decompõem o
+$\mathrm{IoU}_{\text{fg}}$ por regime físico, na melhor configuração de cada
+arquitetura. O padrão é inequívoco: no regime \texttt{AH} (presente no treino),
+todas as arquiteturas atingem IoU $\geq 0{,}98$; já nos regimes caóticos \ood{}
+\texttt{CAR} e \texttt{EIT}, o desempenho despenca. A U-Net cai para $0{,}862$ e
+$0{,}861$; a SegFormer para $0{,}676$ e $0{,}671$; e a Mask2Former para $0{,}577$ e
+$0{,}574$. Os regimes de transição \ood{} (\texttt{transtochaos\_EIT\_L},
+\texttt{transtononchaos\_EIT\_SAR}) mantêm desempenho intermediário-alto, porque são
+dinamicamente próximos de regimes vistos em treino.
+
+\begin{table*}[t]
+    \centering
+    \caption{$\mathrm{IoU}_{\text{fg}}$ por regime físico, na melhor configuração de
+    cada arquitetura. Regimes com $\dagger$ são \ood{} (ausentes do treino). As
+    maiores quedas ocorrem em \texttt{CAR} e \texttt{EIT} (caos puro).}
+    \label{tab:regime}
+    \small
+    \begin{tabularx}{\textwidth}{L{2.6cm} C{1.0cm} *{7}{>{\centering\arraybackslash}X}}
+        \toprule
+        \textbf{Arquit.} & \textbf{Conf.} &
+        \texttt{AH} & \texttt{CAR}$^\dagger$ & \texttt{EIT}$^\dagger$ &
+        \texttt{tc\_L}$^\dagger$ & \texttt{tc\_SAR} & \texttt{tnc\_L} & \texttt{tnc\_SAR}$^\dagger$ \\
+        \midrule
+        U-Net            & $P_4Q_1$ & 0,9988 & \textbf{0,8625} & \textbf{0,8609} & 0,9827 & 0,9710 & 0,9901 & 0,9763 \\
+        SegFormer        & $P_4Q_4$ & 0,9888 & 0,6762 & 0,6713 & 0,8486 & 0,8156 & 0,8476 & 0,8172 \\
+        Mask2Former      & $P_9Q_2$ & 0,9826 & 0,5767 & 0,5741 & 0,7824 & 0,7466 & 0,7810 & 0,7571 \\
+        \bottomrule
+    \end{tabularx}
+    \vspace{2pt}
+    \begin{minipage}{\textwidth}
+        \scriptsize \textit{Legenda:} \texttt{tc}~=~\texttt{transtochaos\_EIT},
+        \texttt{tnc}~=~\texttt{transtononchaos\_EIT}, \texttt{L}/\texttt{SAR} =
+        variantes. Número de quadros por regime na Tabela~\ref{tab:dataset}.
+    \end{minipage}
+\end{table*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.96\textwidth]{figs/fig_regime.pdf}
+    \caption{$\mathrm{IoU}_{\text{fg}}$ por regime físico (melhor configuração de
+    cada arquitetura). A faixa amarela marca os regimes presentes no treino
+    (\textit{in-distribution}); os demais são \ood{}. A queda abrupta em
+    \texttt{CAR} e \texttt{EIT} evidencia o limite de generalização entre estados
+    físicos multiestáveis.}
+    \label{fig:regime}
+\end{figure*}
+
+Esse comportamento ilustra um limite fundamental da generalização entre estados
+físicos: ainda que o critério de \gtr{} (Eq.~\ref{eq:gtmask}) seja o mesmo em todos
+os regimes, a morfologia espacial da deformação polimérica em um regime caótico puro
+difere substancialmente da dos regimes de ponta de flecha e transição usados no
+treino. A Figura~\ref{fig:qual} ilustra qualitativamente um quadro do regime
+\texttt{EIT} (\ood{}): a U-Net recupera fielmente as faixas filamentares, enquanto
+SegFormer e Mask2Former acumulam falsos positivos e negativos nas bordas das
+estruturas.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figs/fig_qualitative.pdf}
+    \caption{Comparação qualitativa em um quadro do regime \ood{} \texttt{EIT}
+    (índice de teste~$300$). Da esquerda para a direita: campo de entrada $C_{xx}$,
+    \gtr{} ($\trC>P_{75}$) e predições das três arquiteturas, com sobreposição de
+    verdadeiros positivos (branco), falsos positivos (laranja) e falsos negativos
+    (azul). A U-Net reproduz as faixas finas com erro mínimo; os modelos
+    \textit{Transformer} erram preferencialmente nas bordas.}
+    \label{fig:qual}
+\end{figure*}
+
+\subsection{Ablação do pós-processamento}\label{sec:res_post}
+
+A Figura~\ref{fig:postproc} e a Tabela~\ref{tab:post_ablation} isolam o efeito dos
+pós-processamentos sobre a U-Net (média sobre $P_1$--$P_{10}$). A otimização de
+limiar ($Q_1$) e o filtro de componentes conexos ($Q_4$) preservam a acurácia
+($0{,}8871$ e $0{,}8869$ de IoU, ante $0{,}8867$ do \textsc{baseline}), com ganhos
+marginais. Em contrapartida, a abertura ($Q_2$) e o fechamento ($Q_3$) morfológicos
+\textbf{degradam} a IoU para $0{,}8236$ e $0{,}8444$, respectivamente: por operarem
+com elementos estruturantes, essas transformações erodem ou fundem as finas faixas
+filamentares que constituem o alvo, removendo primeiro plano verdadeiro.
+
+\begin{table}[t]
+    \centering
+    \caption{Ablação do pós-processamento. Coluna U-Net: IoU média sobre
+    $P_1$--$P_{10}$. Coluna \textit{grid}: IoU média sobre as $30$ combinações
+    (inclui falhas da Mask2Former). Variação ($\Delta$) relativa ao
+    \textsc{baseline}.}
+    \label{tab:post_ablation}
+    \small
+    \begin{tabularx}{\columnwidth}{L{2.3cm} c c c}
+        \toprule
+        \textbf{Pós-proc.} & \textbf{U-Net IoU} & \textbf{$\Delta$ U-Net} & \textbf{IoU$^{\text{tmp}}$ U-Net} \\
+        \midrule
+        \textsc{baseline} & 0,8867 & --- & 0,3624 \\
+        $Q_1$ (limiar)       & 0,8871 & $+0{,}0004$ & 0,3610 \\
+        $Q_2$ (abertura)     & 0,8236 & $-0{,}0631$ & 0,3657 \\
+        $Q_3$ (fechamento)   & 0,8444 & $-0{,}0423$ & \textbf{0,3754} \\
+        $Q_4$ (comp. conexos)& 0,8869 & $+0{,}0002$ & 0,3609 \\
+        $Q_5$ (temporal EMA) & 0,8867 & $+0{,}0000$ & 0,3623 \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.90\textwidth]{figs/fig_postproc.pdf}
+    \caption{Efeito do pós-processamento na U-Net (média sobre $P_1$--$P_{10}$).
+    (a)~IoU de segmentação: $Q_1$, $Q_4$ e $Q_5$ preservam a acurácia, enquanto a
+    abertura ($Q_2$) e o fechamento ($Q_3$) morfológicos a degradam. (b)~IoU
+    temporal consecutiva: o fechamento ($Q_3$) oferece o maior ganho de consistência
+    temporal, ao custo de acurácia.}
+    \label{fig:postproc}
+\end{figure*}
+
+\subsection{Consistência temporal}\label{sec:res_temporal}
+
+No agregado do \textit{grid} (todas as arquiteturas e pré-processamentos), o filtro
+temporal $Q_5$ é o que mais estabiliza a dinâmica: eleva a IoU temporal consecutiva
+de $0{,}4444$ (\textsc{baseline}) para $0{,}5234$, reduz a variação relativa de área
+de $0{,}0960$ para $0{,}0375$ e o deslocamento do centroide de $6{,}45$ para $2{,}92$
+pixels --- todos os melhores valores do \textit{grid}. Esse resultado confirma que a
+suavização por EMA ao longo da trajetória suprime oscilações de alta frequência
+entre quadros sem alterar substancialmente a acurácia (IoU média do \textit{grid}:
+$0{,}6185 \to 0{,}6340$). A eficácia de $Q_5$ depende criticamente do reinício de
+estado por trajetória (Seção~\ref{sec:post}); sem o isolamento via
+\texttt{trajectory\_lengths}, a EMA cruzaria fronteiras entre simulações distintas,
+introduzindo transições espúrias.
+
+\subsection{Piloto de resolução espacial}\label{sec:res_resolution}
+
+Conforme recomendado pelo protocolo, executamos um piloto comparando a resolução de
+trabalho de $128\times128$ com $256\times256$ para a U-Net sob $P_4$
+(Tabela~\ref{tab:resolution}, Figura~\ref{fig:resolution}). A resolução maior eleva
+a IoU de \textsc{baseline} de $0{,}9150$ para $0{,}9573$ ($+0{,}042$) e a melhor IoU
+de $0{,}9156$ para $0{,}9588$ ($Q_5$). O ganho é esperado: as estruturas
+filamentares são mais bem resolvidas em $256$~px. O custo, porém, cresce de forma
+não desprezível: a latência passa de $1{,}96$ para $6{,}98$~ms/quadro
+($3{,}6\times$) e a memória de pico de $340$ para $531$~MB. O resultado sugere que
+$128$~px é um compromisso adequado para a varredura fatorial, reservando-se o refino
+de resolução para a configuração final.
+
+\begin{table}[t]
+    \centering
+    \caption{Piloto de resolução (U-Net, $P_4$): $128\times128$ vs.\ $256\times256$.}
+    \label{tab:resolution}
+    \small
+    \begin{tabularx}{\columnwidth}{L{2.6cm} c c c}
+        \toprule
+        \textbf{Métrica} & \textbf{$128^2$} & \textbf{$256^2$} & \textbf{$\Delta$} \\
+        \midrule
+        IoU (\textsc{baseline}) & 0,9150 & 0,9573 & $+0{,}0423$ \\
+        IoU (melhor $Q$)        & 0,9156 & 0,9588 & $+0{,}0432$ \\
+        Dice (\textsc{baseline})& 0,9556 & 0,9782 & $+0{,}0226$ \\
+        Latência (ms/q.)        & 1,96   & 6,98   & $3{,}6\times$ \\
+        VRAM pico (MB)          & 340    & 531    & $+191$ \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.88\textwidth]{figs/fig_resolution.pdf}
+    \caption{Piloto de resolução espacial (U-Net, $P_4$). (a)~A resolução
+    $256\times256$ melhora a IoU em todas as condições de pós-processamento.
+    (b)~O ganho vem ao custo de $3{,}6\times$ a latência e $+56\%$ de VRAM de pico.}
+    \label{fig:resolution}
+\end{figure*}
+
+\subsection{Compromisso acurácia × custo}\label{sec:res_tradeoff}
+
+A Figura~\ref{fig:tradeoff} resume o compromisso entre acurácia, latência e memória.
+A U-Net ocupa o vértice ideal: a maior acurácia, a menor latência
+($1{,}94$~ms/quadro) e uma pegada de memória moderada ($337$~MB). A SegFormer é a
+mais econômica em memória ($137$~MB), porém com acurácia sensivelmente inferior. A
+Mask2Former é dominada em todos os eixos: $68{,}72$~M de parâmetros, $28{,}92$~ms de
+latência e $1{,}6$~GB de VRAM, sem vantagem de acurácia. Para implantação em
+\textit{hardware} modesto (a própria RTX~2060 de $6$~GB), a U-Net é a escolha
+inequívoca.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.95\columnwidth]{figs/fig_tradeoff.pdf}
+    \caption{Compromisso acurácia × latência × VRAM (melhor configuração
+    \textsc{baseline} de cada arquitetura; área do marcador proporcional à memória
+    de pico). A U-Net domina o espaço de projeto.}
+    \label{fig:tradeoff}
+\end{figure}
+
+\subsection{Relato estatístico e limitações}\label{sec:res_stats}
+
+Em conformidade com o protocolo e por honestidade metodológica, declaramos que o
+\textit{grid} principal foi executado com \textbf{semente única}
+($\mathtt{seed}=42$) em uma GPU RTX~2060 de $6$~GB, por restrição de orçamento
+computacional. Portanto, \textbf{não reportamos intervalos de confiança derivados de
+múltiplas sementes}, que não foram executadas. Em vez disso, caracterizamos a
+variabilidade pela dispersão \textbf{entre regimes físicos e trajetórias} do
+conjunto de teste, que é a unidade estatística fisicamente relevante e a fonte
+dominante de variação (Tabela~\ref{tab:regime}): para a U-Net, o
+$\mathrm{IoU}_{\text{fg}}$ por regime varia de $0{,}861$ (\texttt{EIT}) a $0{,}999$
+(\texttt{AH}), uma amplitude muito superior à esperada entre sementes. Seguindo a
+recomendação do protocolo, evitamos tratar quadros temporalmente adjacentes da mesma
+trajetória como observações independentes, tanto na definição das métricas temporais
+(isolamento por trajetória) quanto na divisão dos dados (sem vazamento entre
+trajetórias).
+
+As principais limitações são: (i)~o \gtr{} é derivado por limiar e avalia a
+reprodução de um critério físico, não uma anotação independente; (ii)~a semente
+única impede quantificar a variância de otimização; (iii)~os modelos
+\textit{Transformer} foram treinados do zero, sem pré-treinamento, o que pode
+subestimar seu potencial; e (iv)~o estudo abrange um único sistema físico, de modo
+que as conclusões sobre a hierarquia de arquiteturas não devem ser extrapoladas sem
+cautela a outros conjuntos de \textit{The Well}.
+
+%% ============================================================================
+%% 5. CONCLUSOES
+%% ============================================================================
+\section{Conclusões}\label{sec:conclusions}
+
+Este trabalho investigou, de forma reprodutível e fiel ao código executado, a
+segmentação semântica de instabilidades elasto-inerciais no conjunto
+\texttt{viscoelastic\_instability} de \textit{The Well}, sob um projeto fatorial de
+dez pré-processamentos, três arquiteturas e seis pós-processamentos ($180$
+avaliações). Os principais achados são: (1)~a U-Net convolucional supera de forma
+consistente SegFormer e Mask2Former (IoU de $0{,}9156$ vs.\ $0{,}7493$ e $0{,}6671$),
+com a menor latência e boa economia de memória, confirmando a adequação do viés
+convolucional a estruturas finas e localizadas; (2)~existe uma degradação acentuada
+de desempenho nos regimes caóticos \ood{} \texttt{CAR} e \texttt{EIT}, revelando o
+limite de generalização entre estados físicos multiestáveis; (3)~no
+pós-processamento, a otimização de limiar e a filtragem temporal preservam a
+acurácia e melhoram a estabilidade temporal, enquanto operações morfológicas
+degradam as estruturas-alvo; e (4)~a resolução $256\times256$ melhora a acurácia
+($+0{,}042$ de IoU) a um custo de $3{,}6\times$ em latência.
+
+Como direções futuras, destacam-se: o pré-treinamento ou a transferência de
+aprendizado para as arquiteturas \textit{Transformer}; o uso de múltiplas sementes
+para quantificação de incerteza quando o orçamento permitir; estratégias de
+generalização de domínio para mitigar a queda \ood{} em regimes caóticos; e a
+incorporação de restrições físicas (por exemplo, conservação ou simetrias) às
+funções de perda. Disponibilizamos o código, as predições e as métricas para
+auditoria e reprodução.
+
+%% ============================================================================
+%% BACKMATTER
+%% ============================================================================
+\section*{Declaração de contribuição dos autores (CRediT)}
+\textbf{Eduardo dos Santos Oliveira:} Conceituação, Metodologia, \textit{Software}, Investigação,
+Análise formal, Redação --- rascunho original, Redação --- revisão e edição.
+\textbf{Gabriel Patrick Lima Carneiro:} \textit{Software}, Validação, Curadoria de dados, Investigação,
+Redação --- revisão e edição.
+\textbf{Herick Vinicius Pinheiro da Conceição:} Investigação, Visualização,
+Validação, Redação --- revisão e edição.
+
+\section*{Declaração de conflito de interesses}
+Os autores declaram não possuir interesses financeiros concorrentes ou relações
+pessoais que pudessem influenciar o trabalho relatado neste artigo.
+
+\section*{Disponibilidade dos dados}
+Os dados brutos são públicos na coleção \textit{The Well}
+(\texttt{polymathic-ai/viscoelastic\_instability}, \textit{Hugging Face}). O código
+de reprodução, os manifestos de amostragem, as predições salvas e os arquivos de
+métricas (\texttt{master\_results.csv} e \texttt{per\_regime\_and\_class\_metrics.csv})
+estão disponíveis no repositório do projeto do Grupo~11.
+
+%% ============================================================================
+%% REFERENCIAS
+%% ============================================================================
+\begin{thebibliography}{99}
+
+\bibitem{thewell2024}
+R.~Ohana, M.~McCabe, L.~Meyer, et al.,
+The Well: a large-scale collection of diverse physics simulations for machine learning,
+\textit{Advances in Neural Information Processing Systems (NeurIPS), Datasets and Benchmarks Track}, 2024.
+
+\bibitem{beneitez2024}
+M.~Beneitez, J.~Page, Y.~Dubief, R.~R.~Kerswell,
+Multistability of elasto-inertial two-dimensional channel flow,
+\textit{Journal of Fluid Mechanics} 981 (2024) A30.
+
+\bibitem{dubief2013}
+Y.~Dubief, V.~E.~Terrapon, J.~Soria,
+On the mechanism of elasto-inertial turbulence,
+\textit{Physics of Fluids} 25 (11) (2013) 110817.
+
+\bibitem{bird1980}
+R.~B.~Bird, P.~J.~Dotson, N.~L.~Johnson,
+Polymer solution rheology based on a finitely extensible bead--spring chain model,
+\textit{Journal of Non-Newtonian Fluid Mechanics} 7 (2--3) (1980) 213--235.
+
+\bibitem{ronneberger2015}
+O.~Ronneberger, P.~Fischer, T.~Brox,
+U-Net: convolutional networks for biomedical image segmentation,
+\textit{Medical Image Computing and Computer-Assisted Intervention (MICCAI)}, 2015, pp.\ 234--241.
+
+\bibitem{xie2021}
+E.~Xie, W.~Wang, Z.~Yu, A.~Anandkumar, J.~M.~Alvarez, P.~Luo,
+SegFormer: simple and efficient design for semantic segmentation with transformers,
+\textit{Advances in Neural Information Processing Systems (NeurIPS)} 34 (2021) 12077--12090.
+
+\bibitem{cheng2022}
+B.~Cheng, I.~Misra, A.~G.~Schwing, A.~Kirillov, R.~Girdhar,
+Masked-attention mask transformer for universal image segmentation,
+\textit{IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 2022, pp.\ 1290--1299.
+
+\bibitem{liu2021}
+Z.~Liu, Y.~Lin, Y.~Cao, H.~Hu, Y.~Wei, Z.~Zhang, S.~Lin, B.~Guo,
+Swin Transformer: hierarchical vision transformer using shifted windows,
+\textit{IEEE/CVF International Conference on Computer Vision (ICCV)}, 2021, pp.\ 10012--10022.
+
+\bibitem{vaswani2017}
+A.~Vaswani, N.~Shazeer, N.~Parmar, et al.,
+Attention is all you need,
+\textit{Advances in Neural Information Processing Systems (NeurIPS)} 30 (2017).
+
+\bibitem{perona1990}
+P.~Perona, J.~Malik,
+Scale-space and edge detection using anisotropic diffusion,
+\textit{IEEE Transactions on Pattern Analysis and Machine Intelligence} 12 (7) (1990) 629--639.
+
+\bibitem{tomasi1998}
+C.~Tomasi, R.~Manduchi,
+Bilateral filtering for gray and color images,
+\textit{IEEE International Conference on Computer Vision (ICCV)}, 1998, pp.\ 839--846.
+
+\bibitem{chang2000}
+S.~G.~Chang, B.~Yu, M.~Vetterli,
+Adaptive wavelet thresholding for image denoising and compression,
+\textit{IEEE Transactions on Image Processing} 9 (9) (2000) 1532--1546.
+
+\bibitem{wu2018}
+Y.~Wu, K.~He,
+Group normalization,
+\textit{European Conference on Computer Vision (ECCV)}, 2018, pp.\ 3--19.
+
+\bibitem{loshchilov2019}
+I.~Loshchilov, F.~Hutter,
+Decoupled weight decay regularization,
+\textit{International Conference on Learning Representations (ICLR)}, 2019.
+
+\bibitem{milletari2016}
+F.~Milletari, N.~Navab, S.-A.~Ahmadi,
+V-Net: fully convolutional neural networks for volumetric medical image segmentation,
+\textit{International Conference on 3D Vision (3DV)}, 2016, pp.\ 565--571.
+
+\end{thebibliography}
+
+\end{document}

@@ -16,10 +16,20 @@ data/raw/
 
 # Relatórios e auxiliares LaTeX
 relatorio/
-relatorio/*.aux
-relatorio/*.log
-relatorio/*.out
-relatorio/*.toc
+*.aux
+*.log
+*.out
+*.toc
+*.spl
+
+# Node / apresentação
+node_modules/
+
+# Arquivos locais de agente / templates soltos
+.agents/
+skills-lock.json
+relatorio_final_template.pdf
+template_pdi_com_tabelas_segmentacao (1).tex
 
 # Checkpoints pesados
 *.pt

@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Segmentação semântica de instabilidades elasto-inerciais</title>
+  <link rel="stylesheet" href="vendor/reveal/reveal.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="reveal">
+  <div class="slides">
+
+    <!-- 1. CAPA -->
+    <section data-tag="Capa">
+      <div class="cover">
+        <div class="brand">
+          <img src="assets/images/ufma.jpg" alt="Logo da UFMA">
+          <div class="bt">Universidade Federal do Maranhão<br>CCET · Engenharia da Computação</div>
+        </div>
+        <div class="mid">
+          <div class="eyebrow">Processamento de Imagens · UFMA</div>
+          <h1>Segmentação semântica de instabilidades elasto-inerciais</h1>
+          <div class="subtitle">U-Net &nbsp;×&nbsp; SegFormer &nbsp;×&nbsp; Mask2Former &nbsp;·&nbsp; avaliação <em>out-of-distribution</em></div>
+        </div>
+        <div class="meta">
+          <span class="nm">Eduardo dos Santos Oliveira &nbsp;·&nbsp; Gabriel Patrick Lima Carneiro &nbsp;·&nbsp; Herick Vinícius Pinheiro da Conceição</span><br>
+          EECP0024 — Processamento de Imagens (2026.2 · T01) &nbsp;·&nbsp; Coordenação do Curso de Engenharia da Computação · CCET
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. MOTIVAÇÃO -->
+    <section data-tag="Problema">
+      <div class="eyebrow">Motivação</div>
+      <div class="split">
+        <div>
+          <p class="lede">Escoamentos de polímero criam instabilidades <span class="hl">sem equivalente</span> em fluidos comuns.</p>
+          <p class="pulldown mt-s">Estados puramente elásticos e elasto-inerciais originam padrões caóticos. Detectá-los automaticamente transforma um fenômeno complexo em uma <strong>medida espacial objetiva</strong>.</p>
+        </div>
+        <div class="col">
+          <div class="card"><div class="k">EIT</div><h3>Turbulência elasto-inercial</h3><div class="d">Caos sustentado pela elasticidade das cadeias poliméricas.</div></div>
+          <div class="card"><div class="k">AH · CAR</div><h3>Regimes de ponta de flecha</h3><div class="d">Arrowhead estacionário e o <em>chaotic arrowhead regime</em>.</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. PROBLEMA -->
+    <section data-tag="Problema">
+      <div class="eyebrow">O problema de pesquisa</div>
+      <div class="split">
+        <div>
+          <h2 class="s-title">Tratamos física como<br><span class="accent-dot">segmentação semântica</span></h2>
+          <p class="s-sub">Um problema de mecânica dos fluidos formulado como classificação binária por pixel de campos físicos — supervisionada e reprodutível.</p>
+        </div>
+        <div class="card accent">
+          <div class="k">Pergunta central</div>
+          <p class="mt-s" style="font-size:.86em;line-height:1.45">Arquiteturas de visão computacional conseguem marcar essas regiões — e <strong>generalizam</strong> para estados físicos nunca vistos no treino?</p>
+          <p class="small mt-s">Estudo fatorial: U-Net · SegFormer · Mask2Former.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3B. O FLUIDO ORIGINAL (512x512) -->
+    <section data-tag="Fluido">
+      <div class="eyebrow">Sobre o fluido · campos originais 512×512</div>
+      <div class="split wide-left">
+        <div class="figwrap">
+          <img src="assets/images/fluido_original_512.png" alt="Campos originais 512x512 do fluido viscoelástico (AH e EIT)" style="max-height:420px;border-radius:10px">
+          <div class="figcap">Componente C<sub>xx</sub> do tensor de conformação em resolução nativa (512×512) — <em>The Well</em>.</div>
+        </div>
+        <div class="col">
+          <div class="card">
+            <div class="k">Modelo FENE-P</div>
+            <div class="mono small mt-s">Re(∂<sub>t</sub>u + (u·∇)u) + ∇p = βΔu + (1−β)∇·T(C)</div>
+            <div class="d mt-s">Acopla Navier–Stokes à evolução do tensor de conformação polimérica <strong>C</strong>.</div>
+          </div>
+          <div class="card accent">
+            <div class="k">Onde é usado</div>
+            <div class="d mt-s">Redução de arrasto turbulento em dutos, microfluídica em baixo Re e extrusão de polímeros.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. DADOS -->
+    <section data-tag="Dados">
+      <div class="eyebrow">Dados · coleção The Well</div>
+      <h2 class="s-title">Simulação FENE-P de escoamento viscoelástico 2D</h2>
+      <p class="s-sub">Conjunto <span class="mono">viscoelastic_instability</span>: campos densos espaço-temporais com metadados físicos controlados.</p>
+      <div class="stats mt-l">
+        <div class="stat"><div class="v">7</div><div class="l">regimes físicos</div></div>
+        <div class="stat"><div class="v">2.900</div><div class="l">quadros</div></div>
+        <div class="stat"><div class="v">5</div><div class="l">canais físicos</div></div>
+        <div class="stat"><div class="v">~23<span class="u"> GB</span></div><div class="l">subconjunto oficial</div></div>
+        <div class="stat"><div class="v">512²<span class="u">→</span>128²</div><div class="l">redução sem ampliar</div></div>
+      </div>
+      <p class="small mt">Canais: pressão · velocidades u, v · componentes C<sub>xx</sub>, C<sub>yy</sub> do tensor de conformação.</p>
+    </section>
+
+    <!-- 5. GROUND TRUTH -->
+    <section data-tag="Dados">
+      <div class="eyebrow">Ground truth físico</div>
+      <div class="split">
+        <div>
+          <h2 class="s-title">O rótulo nasce de um<br>critério físico, não da mão</h2>
+          <p class="s-sub">Derivado do traço do tensor de conformação polimérica e congelado antes de qualquer treinamento.</p>
+          <div class="callout mt">Mantém ~25% de primeiro plano, tornando o critério comparável entre todos os regimes.</div>
+        </div>
+        <div class="col">
+          <div class="card step"><span class="num">1 · Derivar</span><h3 class="mono" style="font-weight:700">tr(C) = C_xx + C_yy</h3></div>
+          <div class="card step accent"><span class="num">2 · Limiarizar</span><h3 class="mono" style="font-weight:700">tr(C) &gt; P<sub>75</sub> do quadro</h3></div>
+          <div class="card step"><span class="num">3 · Validar</span><div class="d" style="margin-top:.3em">Coerência espacial e temporal.</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. OOD SPLIT -->
+    <section data-tag="Dados">
+      <div class="eyebrow">O teste é out-of-distribution</div>
+      <h2 class="s-title">Treinar em 3 regimes, avaliar em 7</h2>
+      <p class="s-sub">Avaliamos em um estado físico <strong>ausente do treino</strong> — não apenas em novos quadros semelhantes.</p>
+      <div class="row mt-l" style="gap:28px">
+        <div class="card" style="flex:1">
+          <div class="k">Treino / validação</div>
+          <h3 class="mt-s">3 regimes observados</h3>
+          <div class="d mt-s">AH · transtochaos_EIT_SAR · transtononchaos_EIT_L — 1.540 quadros de treino.</div>
+        </div>
+        <div class="card accent" style="flex:1">
+          <div class="k">Teste OOD</div>
+          <h3 class="mt-s">CAR &amp; EIT retidos</h3>
+          <div class="d mt-s">Nunca apresentados ao modelo: medem a <strong>generalização real</strong> entre estados físicos.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. PROJETO FATORIAL -->
+    <section data-tag="Métodos">
+      <div class="eyebrow">Projeto experimental</div>
+      <h2 class="s-title">Um grid fatorial controlado</h2>
+      <div class="row mt-l" style="align-items:stretch;gap:20px">
+        <div class="stat" style="flex:1"><div class="v">10</div><div class="l">pré-processamentos</div></div>
+        <div class="stat" style="flex:1"><div class="v">3</div><div class="l">arquiteturas</div></div>
+        <div class="stat" style="flex:1"><div class="v">6</div><div class="l">pós-processamentos</div></div>
+        <div class="stat accent" style="flex:1.3;background:var(--accent-ghost);border-color:rgba(56,189,248,.42)"><div class="v" style="color:var(--accent-bright)">180</div><div class="l">avaliações · 30 treinos</div></div>
+      </div>
+      <p class="small mt-l">Semente única <span class="mono">seed = 42</span> &nbsp;·&nbsp; 20 épocas &nbsp;·&nbsp; GPU NVIDIA RTX 2060 de 6 GB &nbsp;·&nbsp; AdamW, perda BCE+Dice, AMP FP16.</p>
+      <div class="callout mt"><strong>Crucial no código:</strong> isolamento por <span class="mono">trajectory_lengths</span> (evita vazamento entre simulações na EMA e métricas temporais) e agregação <strong>FP32</strong> sem <span class="mono">autocast</span> no Mask2Former (evita <em>overflow</em> em FP16).</div>
+    </section>
+
+    <!-- 8. PRÉ-PROCESSAMENTO -->
+    <section data-tag="Métodos">
+      <div class="eyebrow">Pré-processamento · P1–P10</div>
+      <h2 class="s-title">Cinco normalizações, cinco filtros</h2>
+      <p class="s-sub">Destaques: <strong>P4 (Min-Max)</strong> maximiza U-Net/SegFormer; <strong>P9 (Perona–Malik)</strong> preserva bordas e estabiliza Mask2Former.</p>
+      <div class="grid-10 mt-l">
+        <div class="chip-row">
+          <div class="chip"><div class="t">P1</div><div class="n">Z-score</div></div>
+          <div class="chip"><div class="t">P2</div><div class="n">RMS</div></div>
+          <div class="chip"><div class="t">P3</div><div class="n">Robusta</div></div>
+          <div class="chip on"><div class="t">P4</div><div class="n">Min-Max</div></div>
+          <div class="chip"><div class="t">P5</div><div class="n">Percentil</div></div>
+        </div>
+        <div class="chip-row">
+          <div class="chip"><div class="t">P6</div><div class="n">Gaussiano</div></div>
+          <div class="chip"><div class="t">P7</div><div class="n">Mediana</div></div>
+          <div class="chip"><div class="t">P8</div><div class="n">Bilateral</div></div>
+          <div class="chip on"><div class="t">P9</div><div class="n">Perona-Malik</div></div>
+          <div class="chip"><div class="t">P10</div><div class="n">Wavelet</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. ARQUITETURAS -->
+    <section data-tag="Métodos">
+      <div class="eyebrow">As três arquiteturas</div>
+      <h2 class="s-title">Convolução × atenção × consultas de máscara</h2>
+      <div class="row mt-l" style="gap:22px">
+        <div class="card accent" style="flex:1">
+          <div class="k">Convolucional</div><h3>U-Net</h3>
+          <div class="d mt-s">Encoder–decoder com <em>skip connections</em>.</div>
+          <div class="kv mt"><div class="it"><span class="k">Parâmetros</span><span class="v">7,76 M</span></div><div class="it"><span class="k">Latência</span><span class="v">1,94 ms</span></div><div class="it" style="border:none"><span class="k">VRAM</span><span class="v">337 MB</span></div></div>
+        </div>
+        <div class="card" style="flex:1">
+          <div class="k">Transformer</div><h3>SegFormer MiT-B0</h3>
+          <div class="d mt-s">Atenção hierárquica multiescala.</div>
+          <div class="kv mt"><div class="it"><span class="k">Parâmetros</span><span class="v">3,72 M</span></div><div class="it"><span class="k">Latência</span><span class="v">2,44 ms</span></div><div class="it" style="border:none"><span class="k">VRAM</span><span class="v">137 MB</span></div></div>
+        </div>
+        <div class="card" style="flex:1">
+          <div class="k">Máscaras + atenção</div><h3>Mask2Former Swin</h3>
+          <div class="d mt-s">100 consultas de máscara sobre backbone Swin.</div>
+          <div class="kv mt"><div class="it"><span class="k">Parâmetros</span><span class="v">68,72 M</span></div><div class="it"><span class="k">Latência</span><span class="v">28,92 ms</span></div><div class="it" style="border:none"><span class="k">VRAM</span><span class="v">1,6 GB</span></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. PÓS-PROCESSAMENTO -->
+    <section data-tag="Métodos">
+      <div class="eyebrow">Pós-processamento · base + Q1–Q5</div>
+      <h2 class="s-title">Refino sobre os mapas de probabilidade</h2>
+      <p class="s-sub">Calibrado na validação e congelado antes do teste — sem re-treinar as redes.</p>
+      <div class="flow mt-l">
+        <div class="node">Base<br><span class="small">sem ajuste</span></div><div class="arr"></div>
+        <div class="node">Q1<br><span class="small">limiar</span></div><div class="arr"></div>
+        <div class="node">Q2<br><span class="small">abertura</span></div><div class="arr"></div>
+        <div class="node">Q3<br><span class="small">fechamento</span></div><div class="arr"></div>
+        <div class="node">Q4<br><span class="small">componentes</span></div><div class="arr"></div>
+        <div class="node end">Q5<br><span class="small" style="color:var(--accent)">temporal (EMA)</span></div>
+      </div>
+      <p class="small mt-l">Princípio: preservar <em>recall</em> nas regiões instáveis e reduzir falsos positivos isolados.</p>
+    </section>
+
+    <!-- 11. MÉTRICAS -->
+    <section data-tag="Métodos">
+      <div class="eyebrow">Métricas de avaliação</div>
+      <h2 class="s-title">Nenhuma métrica isolada conta tudo</h2>
+      <p class="s-sub">Classes fortemente desbalanceadas exigem múltiplas lentes.</p>
+      <div class="row mt-l" style="gap:18px">
+        <div class="card" style="flex:1"><h3>IoU</h3><div class="mono small mt-s">VP / (VP+FP+FN)</div><div class="d mt-s">sobreposição</div></div>
+        <div class="card" style="flex:1"><h3>Dice</h3><div class="mono small mt-s">2·VP / (2·VP+FP+FN)</div><div class="d mt-s">similaridade</div></div>
+        <div class="card" style="flex:1"><h3>Precisão</h3><div class="mono small mt-s">VP / (VP+FP)</div><div class="d mt-s">pureza</div></div>
+        <div class="card" style="flex:1"><h3>Recall</h3><div class="mono small mt-s">VP / (VP+FN)</div><div class="d mt-s">cobertura</div></div>
+      </div>
+      <p class="small mt">Métricas temporais (IoU entre quadros, variação de área, deslocamento de centroide) com <strong>isolamento por trajetória</strong>.</p>
+    </section>
+
+    <!-- 12. RESULTADO PRINCIPAL -->
+    <section data-tag="Resultados">
+      <div class="eyebrow">Resultado principal</div>
+      <h2 class="s-title lg">A U-Net vence</h2>
+      <div class="bars mt-l">
+        <div class="bar"><div class="name">U-Net</div><div class="track"><div class="fill a" style="width:91.6%"></div></div><div class="val">0,9156 <span class="tag-best">melhor</span></div></div>
+        <div class="bar"><div class="name">SegFormer</div><div class="track"><div class="fill b" style="width:74.9%"></div></div><div class="val">0,7493</div></div>
+        <div class="bar"><div class="name">Mask2Former</div><div class="track"><div class="fill c" style="width:66.7%"></div></div><div class="val">0,6671</div></div>
+      </div>
+      <p class="small mt-l">IoU de teste (primeiro plano), melhor configuração · U-Net com <span class="mono">P4 + Q1</span>, Dice 0,9560. O viés convolucional e as <em>skip connections</em> preservam estruturas finas e filamentares.</p>
+    </section>
+
+    <!-- 13. QUEDA OOD (figura real) -->
+    <section data-tag="Resultados">
+      <div class="eyebrow">Queda out-of-distribution</div>
+      <div class="split wide-left">
+        <div class="figwrap">
+          <div class="figcard"><img src="assets/images/regime.png" alt="IoU por regime físico" style="max-height:440px"></div>
+          <div class="figcap">IoU de primeiro plano por regime · faixa amarela = presente no treino (in-distribution); demais = OOD.</div>
+        </div>
+        <div>
+          <p class="lede" style="font-size:1.2em">O limite da<br><span class="hl">generalização</span></p>
+          <div class="kv mt">
+            <div class="it"><span class="k">AH (visto)</span><span class="v">~0,99</span></div>
+            <div class="it"><span class="k">U-Net · CAR/EIT</span><span class="v">~0,86</span></div>
+            <div class="it"><span class="k">SegFormer · OOD</span><span class="v">~0,67</span></div>
+            <div class="it" style="border:none"><span class="k">Mask2Former · OOD</span><span class="v">~0,58</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 14. MÁSCARAS (figura real, destaque) -->
+    <section data-tag="Resultados">
+      <div class="eyebrow">Olhando as máscaras</div>
+      <div class="figwrap" style="align-items:center">
+        <div class="figcard" style="max-width:1180px"><img src="assets/images/qualitative.png" alt="Comparação qualitativa AH / CAR / EIT" style="max-height:470px;width:auto"></div>
+        <div class="legend">
+          <span><i style="background:#fff;border:1px solid #999"></i> Verdadeiro positivo</span>
+          <span><i style="background:#d2691e"></i> Falso positivo</span>
+          <span><i style="background:#1f6feb"></i> Falso negativo</span>
+          <span style="color:var(--faint)">AH (treino) · CAR &amp; EIT out-of-distribution</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 15. PÓS-PROC & TEMPORAL -->
+    <section data-tag="Resultados">
+      <div class="eyebrow">Ablação do pós-processamento</div>
+      <div class="split wide-left">
+        <div class="figwrap">
+          <div class="figcard"><img src="assets/images/postproc.png" alt="Efeito do pós-processamento na U-Net" style="max-height:430px"></div>
+          <div class="figcap">Efeito na U-Net (média sobre P1–P10): acurácia de segmentação e consistência temporal consecutiva.</div>
+        </div>
+        <div class="kv">
+          <div class="it"><span class="k">Q1 limiar / Q4 componentes</span><span class="v">mantêm</span></div>
+          <div class="it"><span class="k">Q2 abertura</span><span class="v">0,824</span></div>
+          <div class="it"><span class="k">Q3 fechamento</span><span class="v">0,844</span></div>
+          <div class="it" style="border:none"><span class="k">Q5 temporal (IoU<sub>tmp</sub>)</span><span class="v">0,44 → 0,52</span></div>
+          <p class="callout mt">Morfologia agressiva apaga filamentos finos; a EMA temporal estabiliza sem perder acurácia.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 16. RESOLUÇÃO -->
+    <section data-tag="Resultados">
+      <div class="eyebrow">Piloto de resolução</div>
+      <h2 class="s-title">128² é o compromisso certo</h2>
+      <div class="row mt-l" style="gap:26px">
+        <div class="card" style="flex:1">
+          <div class="k">128 × 128</div><h3>Triagem / varredura</h3>
+          <div class="kv mt"><div class="it"><span class="k">IoU</span><span class="v">0,9150</span></div><div class="it" style="border:none"><span class="k">Custo</span><span class="v">1,96 ms · 340 MB</span></div></div>
+        </div>
+        <div class="card accent" style="flex:1">
+          <div class="k">256 × 256</div><h3>Configuração final</h3>
+          <div class="kv mt"><div class="it"><span class="k">IoU</span><span class="v">0,9573 <span style="color:var(--muted)">(+0,042)</span></span></div><div class="it" style="border:none"><span class="k">Custo</span><span class="v">6,98 ms · 531 MB</span></div></div>
+        </div>
+        <div class="card" style="flex:.8;display:flex;flex-direction:column;justify-content:center">
+          <div class="v" style="font-family:Manrope;font-weight:800;font-size:1.9em;color:var(--accent-bright);line-height:1">3,6×</div>
+          <div class="d mt-s">mais latência · +56% de VRAM para +0,042 de IoU.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 17. CONCLUSÕES -->
+    <section data-tag="Conclusão">
+      <div class="eyebrow">Conclusões</div>
+      <h2 class="s-title">O que fica</h2>
+      <div class="row mt-l" style="gap:20px">
+        <div class="card accent" style="flex:1"><span class="num" style="font-family:Manrope;font-weight:800;color:var(--accent-bright)">01</span><h3 class="mt-s">U-Net</h3><div class="d mt-s">Melhor acurácia, menor latência (1,94 ms) e memória moderada — ideal para hardware modesto.</div></div>
+        <div class="card" style="flex:1"><span class="num" style="font-family:Manrope;font-weight:800;color:var(--accent-bright)">02</span><h3 class="mt-s">OOD é o gargalo</h3><div class="d mt-s">Degradação real em CAR/EIT: um limite claro de generalização entre estados físicos.</div></div>
+        <div class="card" style="flex:1"><span class="num" style="font-family:Manrope;font-weight:800;color:var(--accent-bright)">03</span><h3 class="mt-s">Pós-proc importa</h3><div class="d mt-s">Limiar e filtro temporal preservam acurácia e estabilizam; morfologia agressiva prejudica.</div></div>
+      </div>
+      <p class="small mt-l">Limitações honestas: ground truth por limiar, <strong>semente única</strong> (sem incerteza multi-seed), modelos treinados do zero. Futuro: pré-treino dos Transformers e perdas com restrições físicas.</p>
+    </section>
+
+    <!-- 18. REFERÊNCIAS -->
+    <section data-tag="Referências">
+      <div class="eyebrow">Referências essenciais</div>
+      <h2 class="s-title">Fundamentação</h2>
+      <ol class="refs mt-l">
+        <li><b>Ohana et al. (2024).</b> The Well: a large-scale collection of physics simulations. <em>NeurIPS</em>.</li>
+        <li><b>Beneitez et al. (2024).</b> Multistability of elasto-inertial two-dimensional channel flow. <em>J. Fluid Mech.</em> 981, A30.</li>
+        <li><b>Dubief et al. (2013).</b> On the mechanism of elasto-inertial turbulence. <em>Phys. Fluids</em> 25(11).</li>
+        <li><b>Ronneberger et al. (2015).</b> U-Net: convolutional networks for biomedical image segmentation. <em>MICCAI</em>.</li>
+        <li><b>Xie et al. (2021).</b> SegFormer. <em>NeurIPS</em> 34.</li>
+        <li><b>Cheng et al. (2022).</b> Masked-attention Mask2Former. <em>CVPR</em>.</li>
+      </ol>
+      <p class="small mt-l">Código, predições e tabelas de métricas disponíveis no repositório do projeto · UFMA.</p>
+    </section>
+
+  </div>
+</div>
+
+<script src="vendor/reveal/reveal.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

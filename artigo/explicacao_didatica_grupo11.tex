@@ -1,0 +1,338 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Codificação e idioma ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[portuguese]{babel}
+\usepackage{lmodern}
+
+% ---------- Layout ----------
+\usepackage[a4paper,top=18mm,bottom=17mm,left=19mm,right=19mm]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tcolorbox}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\usepackage{amssymb}
+\usepackage{amsmath}
+\tcbuselibrary{skins,breakable}
+
+% ---------- Cores ----------
+\definecolor{accent}{HTML}{7C3AED}
+\definecolor{accentsoft}{HTML}{F1ECFE}
+\definecolor{accentline}{HTML}{D9CCFB}
+\definecolor{ink}{HTML}{1B1B24}
+\definecolor{dim}{HTML}{36363F}
+\definecolor{muted}{HTML}{6C6C7A}
+\definecolor{faint}{HTML}{9A9AA8}
+\definecolor{line}{HTML}{E6E6EC}
+\definecolor{panel}{HTML}{F7F7FA}
+\definecolor{ok}{HTML}{0A7C52}
+\definecolor{oksoft}{HTML}{E7F5EE}
+\definecolor{amber}{HTML}{9A6400}
+\definecolor{ambersoft}{HTML}{FBF2DC}
+
+\color{dim}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlist[itemize]{leftmargin=1.3em,itemsep=2pt,topsep=3pt,parsep=0pt}
+\renewcommand{\labelitemi}{\textcolor{accent}{\footnotesize$\bullet$}}
+
+% ---------- Títulos de seção ----------
+\titleformat{\section}{\Large\bfseries\color{ink}}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\large\bfseries\color{dim}}{}{0em}{}
+\titlespacing*{\section}{0pt}{16pt}{6pt}
+\titlespacing*{\subsection}{0pt}{10pt}{3pt}
+
+% ---------- Rodapé ----------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0.4pt}
+\fancyfoot[C]{\footnotesize\textcolor{faint}{Guia didático \textbullet{} Grupo 11 \textbullet{} Processamento de Imagens / UFMA \quad\textbullet\quad \thepage}}
+
+% ---------- Comandos ----------
+\newcommand{\hl}[1]{\textcolor{ink}{\textbf{#1}}}
+\newcommand{\term}[1]{\textcolor{accent}{\textbf{#1}}}
+
+% Caixa "Em miúdos" (explicação simples)
+\newtcolorbox{miudos}{enhanced,breakable,colback=accentsoft,colframe=accentline,
+  boxrule=0.6pt,arc=3pt,left=10pt,right=10pt,top=6pt,bottom=7pt,
+  before skip=7pt,after skip=7pt,
+  overlay unbroken and first={\node[anchor=north west,font=\scriptsize\bfseries,
+    text=accent] at ([xshift=10pt,yshift=-2pt]frame.north west){}; }}
+\newtcolorbox{analogia}{enhanced,breakable,colback=oksoft,colframe=ok!35,
+  boxrule=0.6pt,arc=3pt,left=10pt,right=10pt,top=6pt,bottom=7pt,
+  before skip=7pt,after skip=7pt}
+\newtcolorbox{atencao}{enhanced,breakable,colback=ambersoft,colframe=amber!40,
+  boxrule=0.6pt,arc=3pt,left=10pt,right=10pt,top=6pt,bottom=7pt,
+  before skip=7pt,after skip=7pt}
+
+\newcommand{\lbl}[2]{{\scriptsize\bfseries\textcolor{#1}{#2}}\quad}
+
+\begin{document}
+
+% ================= CAPA / ABERTURA =================
+{\footnotesize\bfseries\color{accent}\MakeUppercase{Guia didático do artigo \textbullet{} Grupo 11}}
+
+{\LARGE\bfseries\color{ink} Entendendo o artigo: segmentar instabilidades\\ de fluidos com redes neurais}
+
+\vspace{2pt}
+{\color{muted}Um passeio explicado, do problema de física até os resultados — para quem quer
+\textit{entender} o trabalho, não só lê-lo.}
+
+\vspace{4pt}
+{\color{accent}\rule{\linewidth}{1.2pt}}
+
+\begin{tcolorbox}[enhanced,colback=panel,colframe=line,boxrule=0.6pt,arc=3pt,left=11pt,right=11pt,top=7pt,bottom=8pt]
+{\bfseries\color{ink}O artigo em uma frase.} Os autores transformam um problema de
+\hl{física de fluidos} — achar \textit{onde}, numa simulação, o polímero está muito
+esticado — em um problema de \hl{visão computacional} (segmentação de imagens), e
+comparam três redes neurais de forma justa e reprodutível. \emph{Resultado-chave:} a
+rede mais clássica (U-Net) venceu as modernas (\textit{Transformers}), e todas
+perderam desempenho em estados físicos nunca vistos no treino.
+\end{tcolorbox}
+
+% ================= 1. O PROBLEMA FÍSICO =================
+\section{O problema físico: por que fluidos com polímero são estranhos}
+
+Imagine dissolver um pouquinho de polímero (longas cadeias de moléculas, como as de
+um gel ou de um xampu) na água e fazer esse líquido escoar por um canal. Diferente da
+água pura, essa mistura \hl{viscoelástica} desenvolve instabilidades que \emph{não
+existem} em fluidos comuns: mesmo sem a turbulência clássica, surgem padrões caóticos
+sustentados pela \term{elasticidade} das cadeias poliméricas.
+
+\begin{itemize}
+  \item \term{EIT} (turbulência elasto-inercial): caos mantido pela elasticidade, não pela inércia.
+  \item \term{AH} (\textit{arrowhead}): um padrão estacionário em forma de ``ponta de flecha''.
+  \item \term{CAR} (\textit{chaotic arrowhead regime}): a versão caótica da ponta de flecha.
+\end{itemize}
+
+Nessas instabilidades, as cadeias poliméricas se esticam muito em \hl{faixas finas e
+filamentares}. Localizar essas faixas automaticamente ajuda no diagnóstico, na redução
+de modelos físicos e na análise estatística das simulações.
+
+\begin{analogia}
+\lbl{ok}{ANALOGIA}
+Pense numa foto de satélite de um furacão. Em vez de ``onde estão as nuvens mais
+densas?'', a pergunta aqui é ``\textit{onde} as moléculas de polímero estão mais
+esticadas?''. Queremos um mapa que pinte essas regiões, quadro a quadro.
+\end{analogia}
+
+% ================= 2. A GRANDE IDEIA =================
+\section{A grande ideia: tratar física como segmentação de imagens}
+
+Normalmente esses fenômenos são estudados com ferramentas de física. A proposta do
+artigo é enxergá-los como \term{segmentação semântica supervisionada}: dado um
+``quadro'' da simulação, classificar \emph{cada pixel} em duas classes — \hl{primeiro
+plano} (região instável) ou \hl{fundo}.
+
+\begin{miudos}
+\lbl{accent}{EM MIÚDOS}
+\textbf{Segmentação semântica} é ensinar um computador a pintar uma imagem por
+regiões: ``isto é estrada, isto é céu, isto é carro''. Aqui só há duas tintas:
+\emph{instável} e \emph{normal}. ``Supervisionada'' significa que mostramos exemplos
+com a resposta certa (o gabarito) para a rede aprender.
+\end{miudos}
+
+A \hl{pergunta de pesquisa} central é: arquiteturas de visão computacional
+conseguem marcar essas regiões — e, mais importante, \hl{generalizam} para estados
+físicos que nunca viram no treino? Para responder, os autores montam um
+\term{estudo fatorial} comparando três arquiteturas sob um protocolo rígido e idêntico.
+
+% ================= 3. OS DADOS =================
+\section{Os dados: simulações da coleção \textit{The Well}}
+
+O material vem do conjunto \texttt{viscoelastic\_instability} da coleção
+\textit{The Well} — simulações do modelo físico \term{FENE-P} para escoamento em canal
+2D (acopla Navier--Stokes à evolução do tensor de conformação do polímero).
+
+\begin{itemize}
+  \item \hl{7 regimes físicos} distintos (incluindo AH, CAR, EIT e regimes de transição).
+  \item \hl{2.900 quadros}, num subconjunto oficial de \hl{{$\sim$}23\,GB}.
+  \item Grade original $512\times512$, \hl{reduzida para $128\times128$} (sem ampliar, para caber na GPU e no teto de armazenamento).
+  \item \hl{5 canais físicos} por pixel usados como entrada: pressão, velocidades $u$ e $v$, e as componentes $C_{xx}$ e $C_{yy}$ do \term{tensor de conformação}.
+\end{itemize}
+
+\begin{miudos}
+\lbl{accent}{EM MIÚDOS}
+Uma imagem comum tem 3 canais (R, G, B). Aqui cada ``pixel'' tem \textbf{5 números
+físicos} — é como uma foto com cinco cores invisíveis, cada uma medindo uma grandeza
+do escoamento. O \textbf{tensor de conformação} $\mathbf{C}$ mede o quanto e em que
+direção as moléculas estão esticadas.
+\end{miudos}
+
+% ================= 4. O GABARITO =================
+\section{O gabarito sem anotação humana}
+
+Não há ninguém rotulando pixel a pixel. Em vez disso, define-se o alvo por um
+\hl{critério físico objetivo}: o \term{traço} da parte no plano do tensor,
+\[
+  \operatorname{tr}(\mathbf{C}) = C_{xx} + C_{yy},
+\]
+mede a intensidade do estiramento. Um pixel é marcado como ``instável'' (primeiro
+plano) quando seu $\operatorname{tr}(\mathbf{C})$ passa do \hl{percentil~75}
+\emph{daquele quadro}:
+\[
+  y = 1 \ \text{se}\ \operatorname{tr}(\mathbf{C}) > \tau_{75}, \qquad y = 0 \ \text{caso contrário.}
+\]
+
+Usar o percentil 75 \emph{por quadro} mantém sempre cerca de \hl{25\%} de primeiro
+plano (verificado em $0{,}2499$ no teste), o que equilibra as classes e torna o
+critério comparável entre regimes. O gabarito foi \hl{congelado antes de qualquer
+treinamento}.
+
+\begin{atencao}
+\lbl{amber}{LIMITAÇÃO HONESTA}
+Como o gabarito é derivado por limiar (e não por anotação independente), o modelo na
+verdade aprende a \emph{reproduzir esse critério físico} — não uma ``verdade''
+externa. Os autores assumem isso explicitamente.
+\end{atencao}
+
+% ================= 5. OOD =================
+\section{O teste mais justo: \textit{out-of-distribution} (OOD)}
+
+Aqui está o detalhe mais importante do protocolo. O modelo \hl{treina em apenas 3
+regimes} (1.540 quadros), mas é \hl{testado nos 7}. Os regimes \term{CAR} e
+\term{EIT} \emph{nunca aparecem no treino} — são avaliação \term{out-of-distribution}
+(fora da distribuição).
+
+\begin{analogia}
+\lbl{ok}{ANALOGIA}
+É como estudar só 3 capítulos do livro e cair na prova questões dos 7. Quem realmente
+\emph{entendeu} a matéria se sai bem no que não estudou; quem apenas \emph{decorou}
+fracassa. O OOD mede justamente essa diferença: \textbf{generalizar} versus
+\textbf{decorar}.
+\end{analogia}
+
+% ================= 6. OS INGREDIENTES =================
+\section{Os ingredientes do experimento}
+
+O estudo é um \term{grid fatorial}: \hl{10 pré-processamentos $\times$ 3 arquiteturas
+$=$ 30 treinos}, e cada treino é avaliado com \hl{6 pós-processamentos}, totalizando
+\hl{180 avaliações}. Tudo com \hl{semente única} (\texttt{seed}=42), \hl{20 épocas} e
+uma GPU modesta (\hl{RTX~2060 de 6\,GB}).
+
+\subsection{Pré-processamento (P1--P10): preparar o sinal}
+Cinco \hl{normalizações} (Z-score, RMS, robusta, Min--Max, recorte por percentil) e
+cinco \hl{filtros} (Gaussiano, mediana, bilateral, difusão anisotrópica de
+Perona--Malik, \textit{denoising} por \textit{wavelet}). A pergunta: realçar o sinal
+ajuda a rede a enxergar os filamentos finos, ou atrapalha? \emph{(Estatísticas
+ajustadas só no treino, para não haver vazamento.)}
+
+\subsection{As três arquiteturas: três filosofias diferentes}
+\begin{itemize}
+  \item \hl{U-Net} — \term{convolucional}, estilo \textit{encoder--decoder} com
+  ``conexões de salto'' que reconduzem detalhes finos à saída. A clássica da
+  segmentação. \textbf{7,76\,M} parâmetros, \textbf{1,94\,ms}/quadro, 337\,MB.
+  \item \hl{SegFormer MiT-B0} — \term{Transformer} hierárquico (baseado em
+  \textit{atenção}), a mais leve. \textbf{3,72\,M} parâmetros, 2,44\,ms, 137\,MB.
+  \item \hl{Mask2Former Swin} — segmentação por \term{consultas de máscara} (100
+  ``perguntas'' aprendidas), estado da arte em fotos naturais, mas pesada.
+  \textbf{68,72\,M} parâmetros, 28,92\,ms, {$\sim$}1,6\,GB.
+\end{itemize}
+
+\begin{miudos}
+\lbl{accent}{EM MIÚDOS}
+\textbf{Convolução} (U-Net) olha a imagem por pedacinhos locais — ótimo para detalhes
+finos. \textbf{Atenção} (\textit{Transformers}) deixa cada parte da imagem ``conversar''
+com todas as outras — ótimo para contexto global, mas precisa de muitos dados e
+treino para brilhar.
+\end{miudos}
+
+\subsection{Pós-processamento (base + Q1--Q5): limpar a saída}
+Operações sobre o mapa de probabilidade, \hl{sem re-treinar}: Q1 otimiza o limiar;
+Q2/Q3 são morfológicas (abertura/fechamento); Q4 filtra componentes conexos pequenos;
+\hl{Q5 é uma média temporal (EMA)} que suaviza a máscara ao longo do tempo, reiniciada
+a cada trajetória. Calibrados na validação, congelados antes do teste.
+
+\subsection{Métricas: como medir ``acertou''}
+A principal é a \term{IoU} (Interseção sobre União): a área de sobreposição entre a
+predição e o gabarito dividida pela área da união. Também o \term{Dice} (parecido,
+mais generoso), além de precisão, revocação, métricas \hl{temporais} (estabilidade
+entre quadros, com isolamento por trajetória) e o \hl{custo} (latência e VRAM).
+
+\begin{miudos}
+\lbl{accent}{EM MIÚDOS}
+\textbf{IoU = 1} é acerto perfeito; \textbf{IoU = 0} é não acertar nada. Pense em dois
+decalques sobrepostos: IoU é ``quanto eles coincidem'' dividido por ``quanto ocupam
+juntos''.
+\end{miudos}
+
+% ================= 7. RESULTADOS =================
+\section{O que os resultados mostram}
+
+\subsection{1) A U-Net vence — e faz sentido}
+A U-Net foi a melhor: \hl{IoU 0,9156} e \hl{Dice 0,9560} (com pré P4 + pós Q1), bem à
+frente de \hl{SegFormer (0,7493)} e \hl{Mask2Former (0,6671)}. Por quê? O alvo é fino
+e filamentar, e o \hl{viés convolucional} mais as conexões de salto preservam esse
+detalhe. Já os \textit{Transformers}, treinados do zero por apenas 20 épocas, não têm
+dados nem tempo suficientes para convergir bem.
+
+\subsection{2) Todos caem no out-of-distribution}
+Nos regimes vistos no treino (AH), todas acertam quase tudo (IoU $\approx 0{,}99$). Nos
+regimes OOD \term{CAR} e \term{EIT}, o desempenho \hl{despenca}: a U-Net cai para
+{$\sim$}0,86, a SegFormer para {$\sim$}0,67 e a Mask2Former para {$\sim$}0,58. Mesmo o
+melhor modelo tem um \hl{limite claro de generalização} entre estados físicos
+distintos.
+
+\subsection{3) Pós-processamento: ajuda ou atrapalha?}
+Otimizar o limiar (Q1) e filtrar componentes (Q4) \hl{mantêm a acurácia}; já as
+operações morfológicas (Q2/Q3) \hl{degradam} os filamentos finos (IoU cai para
+0,824 / 0,844). A média temporal \hl{Q5} melhora a estabilidade: a IoU temporal sobe de
+\hl{0,4444 para 0,5234} sem perder acurácia.
+
+\subsection{4) Resolução: vale a pena 256$\times$256?}
+Subir de $128^2$ para $256^2$ eleva a IoU de \hl{0,9150 para 0,9573} (+0,042), mas a um
+custo de \hl{3,6$\times$ a latência} e +56\% de VRAM. Conclusão prática: $128$\,px é um
+bom compromisso para varredura; $256$ fica para a configuração final.
+
+% ================= 8. CONCLUSÕES =================
+\section{O que fica (e o que faltou)}
+
+\begin{itemize}
+  \item \hl{U-Net é a escolha}: melhor acurácia, menor latência e memória moderada — ideal para \textit{hardware} modesto.
+  \item \hl{Generalização OOD é o gargalo}: a queda em CAR/EIT é real e mostra o limite entre estados físicos.
+  \item \hl{Pós-processamento importa}: limiar e filtro temporal ajudam; morfologia agressiva prejudica.
+\end{itemize}
+
+\begin{atencao}
+\lbl{amber}{LIMITAÇÕES ASSUMIDAS}
+Gabarito por limiar (não anotação independente); \textbf{semente única} (sem barras de
+incerteza de múltiplas sementes); modelos treinados do zero (sem pré-treino). Futuro:
+pré-treinar os \textit{Transformers}, usar múltiplas sementes, generalização de domínio
+e perdas com restrições físicas.
+\end{atencao}
+
+% ================= GLOSSÁRIO =================
+\section*{Glossário rápido}
+\addcontentsline{toc}{section}{Glossário rápido}
+\begin{tcolorbox}[enhanced,breakable,colback=white,colframe=line,boxrule=0.6pt,arc=3pt,left=11pt,right=11pt,top=7pt,bottom=8pt]
+\small
+\textbf{\color{ink}Viscoelástico} — fluido que é parte viscoso (como mel), parte
+elástico (como borracha); aqui, água com polímero.\par\smallskip
+\textbf{\color{ink}EIT / AH / CAR} — regimes (estados) do escoamento: turbulência
+elasto-inercial, ponta de flecha estacionária e caótica.\par\smallskip
+\textbf{\color{ink}Tensor de conformação ($\mathbf{C}$)} — descreve o quanto/como as
+cadeias poliméricas estão esticadas; seu traço mede a intensidade.\par\smallskip
+\textbf{\color{ink}Segmentação semântica} — classificar cada pixel de uma imagem numa
+categoria (aqui: instável ou normal).\par\smallskip
+\textbf{\color{ink}Ground truth (gabarito)} — a resposta ``correta'' usada para treinar
+e avaliar; aqui definida por critério físico.\par\smallskip
+\textbf{\color{ink}Out-of-distribution (OOD)} — testar em situações diferentes das do
+treino; mede generalização real.\par\smallskip
+\textbf{\color{ink}IoU / Dice} — métricas de sobreposição entre a predição e o gabarito
+(quanto maior, melhor).\par\smallskip
+\textbf{\color{ink}Convolução vs.\ atenção} — dois jeitos de a rede ``olhar'' a imagem:
+local (CNN/U-Net) vs.\ global (\textit{Transformer}).\par\smallskip
+\textbf{\color{ink}Latência / VRAM} — custo de rodar o modelo: tempo por quadro e
+memória de GPU usada.
+\end{tcolorbox}
+
+\vspace{4pt}
+{\footnotesize\color{muted}Baseado no artigo do Grupo~11 — ``Segmentação semântica de
+instabilidades elasto-inerciais em escoamento viscoelástico de canal 2D''. Todos os
+números reproduzem os resultados reais do trabalho.}
+
+\end{document}

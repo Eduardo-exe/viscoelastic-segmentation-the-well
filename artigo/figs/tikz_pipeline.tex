@@ -1,0 +1,46 @@
+% Diagrama esquematico do pipeline (vetorial, TikZ). Paleta Okabe-Ito.
+\begin{tikzpicture}[
+    font=\scriptsize,
+    >={Stealth[length=2mm]},
+    node distance=5.5mm and 6mm,
+    box/.style={rectangle, rounded corners=1.5pt, draw=black!70, line width=0.4pt,
+                align=center, minimum height=9mm, inner sep=2.6pt, text width=20mm},
+    data/.style={box, fill=oilblue},
+    proc/.style={box, fill=oilorange},
+    model/.style={box, fill=oigreen!25},
+    eval/.style={box, fill=oigrey},
+    arr/.style={->, draw=black!65, line width=0.5pt},
+]
+
+% ---- Linha 1 ----
+\node[data] (d1) {\textit{The Well}\\ \texttt{viscoelastic}\\ $512{\times}512$\\ 7 regimes};
+\node[data, right=of d1] (d2) {Subconjunto\\ oficial\\ $\approx 23$~GB\\ 2\,900 quadros};
+\node[data, right=of d2] (d3) {Redução\\ $\to 128{\times}128$\\ (sem\\ ampliação)};
+\node[proc, right=of d3] (d4) {\gtr{}\\ $\trC > P_{75}$\\ (por quadro)};
+\node[proc, right=of d4] (d5) {Pré-proc.\\ $P_1$--$P_{10}$\\ (+ \textsc{base})\\ ajuste no treino};
+
+% ---- Linha 2 (abaixo, fluxo invertido) ----
+\node[model, below=10mm of d5] (m1) {Arquiteturas\\ U-Net\\ SegFormer\\ Mask2Former};
+\node[model, left=of m1] (m2) {Treino\\ 20 épocas\\ \texttt{best\_model}\\ \texttt{seed}=42};
+\node[model, left=of m2] (m3) {Probabilidades\\ de teste\\ salvas};
+\node[eval, left=of m3] (m4) {Pós-proc.\\ \textsc{base} $+$\\ $Q_1$--$Q_5$\\ (valid.\ calibra)};
+\node[eval, left=of m4] (m5) {Métricas\\ IoU/Dice\\ temporais\\ por regime};
+
+% ---- Arestas linha 1 ----
+\draw[arr] (d1) -- (d2);
+\draw[arr] (d2) -- (d3);
+\draw[arr] (d3) -- (d4);
+\draw[arr] (d4) -- (d5);
+% conexao entre linhas
+\draw[arr] (d5) -- (m1);
+% ---- Arestas linha 2 ----
+\draw[arr] (m1) -- (m2);
+\draw[arr] (m2) -- (m3);
+\draw[arr] (m3) -- (m4);
+\draw[arr] (m4) -- (m5);
+
+% ---- Anotacao OOD ----
+\node[align=center, text width=30mm, below=3mm of m3, font=\scriptsize\itshape]
+    (ood) {Treino: 3 regimes \;$\Rightarrow$\; teste cobre 7 (avaliação \ood{} em \texttt{CAR}, \texttt{EIT})};
+
+\end{tikzpicture}

@@ -1,0 +1,13 @@
+{
+  "name": "grupo11-presentation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Apresentação reveal.js do Grupo 11 — segmentação de instabilidades elasto-inerciais",
+  "scripts": {
+    "export": "node scripts/export_pdf.mjs"
+  },
+  "dependencies": {
+    "puppeteer-core": "^23.0.0"
+  }
+}

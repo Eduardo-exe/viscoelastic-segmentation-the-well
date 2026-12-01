@@ -1,0 +1,250 @@
+/* =========================================================================
+   Segmentação semântica de instabilidades elasto-inerciais
+   Tema reveal.js customizado: fundo branco, alto contraste.
+   Fontes: Manrope (display) + Inter (texto), servidas localmente.
+   ========================================================================= */
+
+/* ---------- Fontes locais ---------- */
+@font-face { font-family:"Inter"; font-weight:400; font-display:swap; src:url("../assets/fonts/inter-400.woff2") format("woff2"); }
+@font-face { font-family:"Inter"; font-weight:500; font-display:swap; src:url("../assets/fonts/inter-500.woff2") format("woff2"); }
+@font-face { font-family:"Inter"; font-weight:600; font-display:swap; src:url("../assets/fonts/inter-600.woff2") format("woff2"); }
+@font-face { font-family:"Inter"; font-weight:700; font-display:swap; src:url("../assets/fonts/inter-700.woff2") format("woff2"); }
+@font-face { font-family:"Manrope"; font-weight:600; font-display:swap; src:url("../assets/fonts/manrope-600.woff2") format("woff2"); }
+@font-face { font-family:"Manrope"; font-weight:700; font-display:swap; src:url("../assets/fonts/manrope-700.woff2") format("woff2"); }
+@font-face { font-family:"Manrope"; font-weight:800; font-display:swap; src:url("../assets/fonts/manrope-800.woff2") format("woff2"); }
+
+/* ---------- Tokens ---------- */
+:root{
+  --bg:#ffffff;            /* fundo branco puro para máximo contraste */
+  --bg-soft:#f8fafc;
+  --panel:#f8fafc;
+  --panel-2:#ffffff;
+  --ink:#0a0a0a;           /* preto quase absoluto */
+  --ink-dim:#1e293b;       /* cinza-ardósia bem escuro */
+  --muted:#334155;         /* texto secundário legível em projetor */
+  --faint:#64748b;
+  --accent:#0369a1;        /* azul científico de alto contraste */
+  --accent-bright:#0369a1;
+  --accent-ghost:rgba(3,105,161,.08);
+  --line:rgba(15,23,42,.15);
+  --line-2:rgba(15,23,42,.08);
+  --radius:16px;
+  --r-background-color:var(--bg);
+}
+
+/* ---------- Base reveal ---------- */
+.reveal-viewport{ background:var(--bg); }
+.reveal{
+  font-family:"Inter",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  font-size:30px;
+  color:var(--ink);
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+.reveal ::selection{ background:var(--accent); color:#071018; }
+
+.reveal h1,.reveal h2,.reveal h3,.reveal h4{
+  font-family:"Manrope","Inter",sans-serif;
+  color:var(--ink);
+  margin:0;
+  line-height:1.04;
+  letter-spacing:-.02em;
+  text-transform:none;
+  font-weight:800;
+}
+.reveal p{ margin:0; line-height:1.5; }
+.reveal strong{ color:var(--ink); font-weight:700; }
+.reveal em{ color:var(--accent-bright); font-style:normal; }
+.reveal .mono{ font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace; }
+
+/* ---------- Slide scaffold (top-aligned editorial) ---------- */
+.reveal .slides{ text-align:left; }
+.reveal .slides > section,
+.reveal .slides > section > section{
+  width:100%; height:100%;
+  padding:46px 90px;
+  box-sizing:border-box;
+  top:0 !important;
+  display:block;
+}
+/* Em PDF o reveal envolve cada slide num .pdf-page: a seção deixa de ser filha
+   direta de .slides, então reaplicamos as margens nesse contexto. */
+.reveal .slides .pdf-page > section,
+.reveal .slides .pdf-page section{ padding:46px 90px !important; box-sizing:border-box !important; height:auto !important; }
+.reveal .slides section{ line-height:1.5; }
+.reveal .slides > section > *{ min-width:0; }
+
+/* Centralização vertical do conteúdo.
+   O reveal aplica style="display:block" INLINE na seção visível; por isso usamos
+   !important no slide .present (vence o inline) sem afetar o esconde/mostra dos
+   demais slides. A seção tem height:100%, então o justify-content centraliza o
+   conteúdo. Vale para a tela e para a captura do PDF (export_pdf.mjs). */
+.reveal .slides > section.present{
+  display:flex !important; flex-direction:column; justify-content:center;
+}
+
+/* kicker / eyebrow */
+.eyebrow{
+  font-family:"Inter",sans-serif;
+  font-weight:600;
+  font-size:.52em;
+  letter-spacing:.22em;
+  text-transform:uppercase;
+  color:var(--accent-bright);
+  display:flex; align-items:center; gap:.7em;
+  margin-bottom:.9em;
+}
+.eyebrow::before{
+  content:""; width:30px; height:2px; background:var(--accent);
+  display:inline-block; border-radius:2px;
+}
+
+/* section titles */
+.s-title{ font-size:2.0em; font-weight:800; }
+.s-title.lg{ font-size:2.5em; }
+.s-sub{ color:var(--muted); font-size:.78em; font-weight:400; margin-top:.7em; max-width:26em; line-height:1.45; }
+
+/* lede (big statement) */
+.lede{ font-family:"Manrope",sans-serif; font-weight:700; font-size:1.55em; line-height:1.18; letter-spacing:-.02em; max-width:17em; }
+.lede .hl{ color:var(--accent-bright); }
+
+/* footer */
+.foot{
+  position:absolute; left:92px; right:92px; bottom:26px;
+  display:flex; justify-content:space-between; align-items:center;
+  font-size:.42em; letter-spacing:.14em; text-transform:uppercase;
+  color:var(--faint); border-top:1px solid var(--line-2); padding-top:14px;
+}
+.foot .n{ color:var(--muted); }
+
+/* ---------- Primitives ---------- */
+.row{ display:flex; gap:22px; }
+.col{ display:flex; flex-direction:column; gap:22px; }
+.spread{ display:grid; gap:22px; }
+.mt{ margin-top:26px; } .mt-s{ margin-top:14px; } .mt-l{ margin-top:34px; }
+
+.card{
+  background:linear-gradient(180deg,var(--panel-2),var(--panel));
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:22px 26px;
+}
+.card.accent{ border-color:rgba(3,105,161,.45); background:linear-gradient(180deg,rgba(3,105,161,.08),rgba(3,105,161,.02)); }
+.card .k{ font-size:.5em; letter-spacing:.18em; text-transform:uppercase; color:var(--accent-bright); font-weight:600; }
+.card h3{ font-size:1.02em; margin:.35em 0 .3em; }
+.card .d{ color:var(--muted); font-size:.66em; line-height:1.5; }
+
+/* numbered step cards */
+.step .num{ font-family:"Manrope"; font-weight:800; font-size:1.1em; color:var(--accent-bright); }
+
+/* stat tiles */
+.stats{ display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:20px; }
+.stat{ background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:24px 24px 22px; }
+.stat .v{ font-family:"Manrope"; font-weight:800; font-size:1.7em; color:var(--ink); letter-spacing:-.02em; line-height:1; }
+.stat .v .u{ color:var(--accent-bright); }
+.stat .l{ color:var(--muted); font-size:.56em; margin-top:.7em; letter-spacing:.04em; }
+
+/* chips row (pipeline / preproc) */
+.chips{ display:flex; flex-wrap:wrap; gap:14px; }
+.chip{
+  background:var(--panel); border:1px solid var(--line); border-radius:12px;
+  padding:16px 20px; min-width:150px;
+}
+.chip .t{ font-size:.5em; letter-spacing:.14em; text-transform:uppercase; color:var(--accent-bright); font-weight:600; }
+.chip .n{ font-size:.82em; font-weight:600; margin-top:.4em; color:var(--ink-dim); }
+.chip.on{ border-color:var(--accent); background:var(--accent-ghost); }
+
+/* pipeline flow */
+.flow{ display:flex; align-items:center; gap:0; flex-wrap:wrap; }
+.flow .node{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px 22px; font-size:.74em; font-weight:600; color:var(--ink-dim); }
+.flow .node.end{ border-color:var(--accent); background:var(--accent-ghost); color:var(--ink); }
+.flow .arr{ width:34px; height:2px; background:linear-gradient(90deg,var(--accent),transparent); margin:0 6px; }
+
+/* big result bars */
+.bars{ display:flex; flex-direction:column; gap:26px; width:100%; max-width:1040px; }
+/* coluna do valor com LARGURA FIXA → todos os trilhos (1fr) ficam idênticos,
+   independente da tag "melhor" ocupar mais espaço numa das linhas. */
+.bar{ display:grid; grid-template-columns:210px minmax(0,1fr) 200px; align-items:center; gap:24px; }
+.bar .name{ font-weight:700; font-size:.9em; }
+.bar .track{ height:46px; border-radius:10px; background:var(--panel); overflow:hidden; border:1px solid var(--line); }
+.bar .fill{ height:100%; border-radius:9px 0 0 9px; }
+.bar .val{ font-family:"Manrope"; font-weight:800; font-size:1.05em; display:flex; align-items:baseline; gap:.5em; white-space:nowrap; }
+.fill.a{ background:linear-gradient(90deg,#0369a1,#0ea5e9); }
+.fill.b{ background:linear-gradient(90deg,#475569,#64748b); }
+.fill.c{ background:linear-gradient(90deg,#94a3b8,#cbd5e1); }
+.tag-best{ color:var(--accent-bright); font-size:.5em; letter-spacing:.16em; text-transform:uppercase; font-weight:600; }
+
+/* figure card (light panel for white scientific figures) */
+.figwrap{ display:flex; flex-direction:column; gap:14px; }
+.figcard{
+  background:#ffffff; border-radius:14px; padding:12px;
+  box-shadow:0 10px 28px -14px rgba(15,23,42,.18); border:1px solid rgba(15,23,42,.12);
+  display:flex; align-items:center; justify-content:center;
+}
+.figcard img{ display:block; width:100%; height:auto; border-radius:6px; }
+.figcap{ color:var(--muted); font-size:.52em; line-height:1.5; }
+.legend{ display:flex; gap:20px; font-size:.5em; color:var(--muted); }
+.legend span{ display:inline-flex; align-items:center; gap:.5em; }
+.legend i{ width:14px; height:14px; border-radius:3px; display:inline-block; }
+
+/* two-column split */
+.split{ display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,.9fr); gap:40px; align-items:center; height:100%; }
+.split.wide-left{ grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); }
+.split > *{ min-width:0; }
+
+/* key-value list */
+.kv{ display:flex; flex-direction:column; gap:12px; }
+.kv .it{ display:flex; justify-content:space-between; align-items:baseline; gap:20px; padding-bottom:11px; border-bottom:1px solid var(--line-2); }
+.kv .it .k{ min-width:0; }
+.kv .it .v{ white-space:nowrap; }
+.kv .it .k{ color:var(--ink-dim); font-size:.78em; }
+.kv .it .v{ font-family:"Manrope"; font-weight:700; color:var(--accent-bright); font-size:.82em; }
+
+/* callout */
+.callout{ border-left:3px solid var(--accent); padding:4px 0 4px 22px; color:var(--ink-dim); font-size:.8em; line-height:1.5; max-width:20em; }
+
+/* refs */
+.refs{ columns:2; column-gap:56px; font-size:.56em; color:var(--muted); line-height:1.6; }
+.refs li{ margin-bottom:.9em; break-inside:avoid; }
+.refs b{ color:var(--ink-dim); font-weight:600; }
+
+/* cover */
+.cover{ display:flex; flex-direction:column; height:100%; flex:1 1 auto; min-height:0; }
+.cover .brand{ display:flex; align-items:center; gap:16px; }
+.cover .brand img{ width:62px; height:62px; border-radius:10px; background:#fff; padding:4px; object-fit:contain; }
+.cover .brand .bt{ font-size:.46em; letter-spacing:.18em; text-transform:uppercase; color:var(--muted); line-height:1.5; }
+.cover .mid{ margin-top:auto; margin-bottom:auto; }
+.cover h1{ font-size:3.05em; font-weight:800; letter-spacing:-.03em; max-width:15.5em; }
+.cover .subtitle{ margin-top:.8em; font-size:.95em; color:var(--accent-bright); font-weight:600; }
+.cover .meta{ color:var(--muted); font-size:.56em; line-height:1.7; }
+.cover .meta .nm{ color:var(--ink-dim); font-weight:500; }
+
+/* misc */
+.accent-dot{ color:var(--accent-bright); }
+.small{ font-size:.62em; color:var(--muted); }
+/* Duas linhas explícitas de flex de linha única: grid/flex-wrap de múltiplas
+   linhas colapsa a 2ª linha na paginação do Chrome; linha única é confiável. */
+.grid-10{ display:flex; flex-direction:column; gap:14px; }
+.chip-row{ display:flex; gap:14px; }
+.chip-row .chip{ flex:1 1 0; min-width:0; box-sizing:border-box; }
+.pulldown{ color:var(--muted); font-size:.66em; max-width:30em; line-height:1.55; }
+
+/* progress bar color */
+.reveal .progress{ color:var(--accent); height:3px; }
+.reveal .controls{ color:var(--accent-bright); }
+.reveal .slide-number{
+  background:transparent; color:var(--muted);
+  font-family:"Inter",sans-serif; font-size:18px; font-weight:600;
+  letter-spacing:.02em; right:28px; bottom:20px;
+}
+.reveal .slide-number .slide-number-a{ color:var(--ink-dim); font-weight:700; }
+.reveal .slide-number .slide-number-a,
+.reveal .slide-number .slide-number-b{ margin:0; letter-spacing:normal; }
+.reveal .slide-number .slide-number-delimiter{ margin:0; padding:0; }
+
+/* ===================== PRINT / PDF ===================== */
+@media print{
+  html,body{ background:var(--bg) !important; }
+  .reveal .slides section{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+}
+.reveal .backgrounds,.reveal .slide-background{ background-color:var(--bg); }

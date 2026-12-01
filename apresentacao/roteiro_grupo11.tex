@@ -1,0 +1,266 @@
+\documentclass[10pt,a4paper]{article}
+
+% ---------- Codificação e idioma ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[portuguese]{babel}
+\usepackage{lmodern}
+
+% ---------- Layout ----------
+\usepackage[a4paper,top=16mm,bottom=15mm,left=16mm,right=16mm]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tcolorbox}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\usepackage{amssymb}
+\tcbuselibrary{skins,breakable}
+
+% ---------- Cores ----------
+\definecolor{accent}{HTML}{7C3AED}
+\definecolor{accentsoft}{HTML}{F1ECFE}
+\definecolor{accentline}{HTML}{D9CCFB}
+\definecolor{ink}{HTML}{1B1B24}
+\definecolor{dim}{HTML}{3F3F4C}
+\definecolor{muted}{HTML}{6C6C7A}
+\definecolor{faint}{HTML}{9A9AA8}
+\definecolor{line}{HTML}{E6E6EC}
+\definecolor{panel}{HTML}{F7F7FA}
+\definecolor{ok}{HTML}{0A7C52}
+
+\color{dim}
+
+% ---------- Sem numeração de seção; espaçamentos ----------
+\setlength{\parindent}{0pt}
+\setlist[itemize]{leftmargin=1.25em,itemsep=1.5pt,topsep=2pt,parsep=0pt}
+\renewcommand{\labelitemi}{\textcolor{accent}{\footnotesize$\bullet$}}
+
+% ---------- Rodapé ----------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0.4pt}
+\fancyfoot[C]{\footnotesize\textcolor{faint}{Grupo 11 \textperiodcentered{} EECP0024 — Processamento de Imagens (2026.2 \textperiodcentered{} T01) \textperiodcentered{} CCET/UFMA \quad\textbullet\quad \thepage}}
+
+% ---------- Comandos auxiliares ----------
+\newcommand{\hl}[1]{\textcolor{ink}{\textbf{#1}}}         % destaque forte
+\newcommand{\fig}[1]{\textcolor{accent}{\textit{\textbf{$\blacktriangleright$}~Figura: #1}}}
+\newcommand{\trans}[1]{\smallskip\textcolor{ok}{\textbf{$\rightarrow$}~\textit{#1}}}
+
+% Cabeçalho de parte
+\newcommand{\parte}[2]{%
+  \vspace{10pt}%
+  {\color{accent}\rule{3pt}{14pt}}\hspace{8pt}%
+  \begin{minipage}[b]{0.95\linewidth}%
+    {\large\bfseries\color{ink} #1}\hfill
+    \colorbox{accentsoft}{\color{accent}\footnotesize\bfseries #2}%
+  \end{minipage}\\[4pt]
+}
+
+% Caixa de slide
+\newtcolorbox{slide}[3]{
+  enhanced, breakable, colback=white, colframe=line, boxrule=0.6pt, arc=3pt,
+  left=10pt,right=10pt,top=7pt,bottom=8pt, before skip=5pt, after skip=5pt,
+  before upper={%
+    \colorbox{accent}{\makebox[13pt][c]{\color{white}\footnotesize\bfseries #1}}\hspace{6pt}%
+    \textcolor{ink}{\normalsize\bfseries #2}\hfill
+    \colorbox{accentsoft}{\color{accent}\scriptsize\bfseries #3}%
+    \par\vspace{4pt}}
+}
+
+\begin{document}
+
+% ================= CABEÇALHO DO DOCUMENTO =================
+{\footnotesize\bfseries\color{accent}\MakeUppercase{Roteiro de apresentação \textperiodcentered{} Grupo 11}}\\[5pt]
+{\LARGE\bfseries\color{ink} Segmentação semântica de\\ instabilidades elasto-inerciais}\\[7pt]
+{\color{muted} Escoamento viscoelástico de canal 2D — U-Net $\times$ SegFormer $\times$ Mask2Former com avaliação \textit{out-of-distribution}.}\\[4pt]
+{\color{muted}\textbf{\color{dim}Apresentadores:} Eduardo \textperiodcentered{} Gabriel \textperiodcentered{} Herick \quad\textbullet\quad \textbf{\color{dim}Duração-alvo:} 13–14 min (flexível 12–15) \quad\textbullet\quad {$\sim$}17 slides, {$\sim$}45\,s cada}
+
+\vspace{6pt}
+{\color{accent}\rule{\linewidth}{1.2pt}}
+\vspace{6pt}
+
+\begin{tcolorbox}[enhanced,colback=accentsoft,colframe=accentline,boxrule=0.6pt,arc=3pt,left=9pt,right=9pt,top=5pt,bottom=5pt]
+{\small\color{dim}\textbf{\color{accent}Como usar:} cada slide traz \textbf{quem fala}, o \textbf{tempo} e 2–4 falas (frases diretas — não ler o slide). ``Figura'' indica qual figura real do artigo entra.}
+\end{tcolorbox}
+
+% ================= PARTE 1 =================
+\parte{Parte 1 — Problema e dados}{Eduardo \textperiodcentered{} {$\sim$}4,5 min \textperiodcentered{} slides 1–6}
+
+\begin{slide}{1}{Capa}{{$\sim$}20\,s}
+\begin{itemize}
+  \item Bom dia, somos o Grupo 11 (Eduardo, Gabriel, Herick), disciplina de PDI.
+  \item Vamos falar de segmentação semântica aplicada a um problema de física de fluidos.
+  \item Spoiler: um modelo clássico ganhou dos \textit{Transformers} — e vamos explicar por quê.
+\end{itemize}
+\end{slide}
+
+\begin{slide}{2}{Motivação}{{$\sim$}45\,s}
+\begin{itemize}
+  \item Soluções de polímero diluído escoando num canal criam instabilidades \hl{puramente elásticas e elasto-inerciais}, sem equivalente em fluidos comuns (água).
+  \item Isso gera estados caóticos: a \hl{turbulência elasto-inercial (EIT)} e os regimes de \hl{ponta de flecha} (\textit{arrowhead}, AH, e o caótico CAR).
+  \item Identificar automaticamente \hl{onde} as cadeias poliméricas estão muito esticadas serve para diagnóstico e redução de modelos.
+  \item \fig{esquema/foto de um campo com filamentos finos (usar o campo C$_{xx}$ da Figura 4).}
+\end{itemize}
+\end{slide}
+
+\begin{slide}{3}{O problema e nossa proposta}{{$\sim$}45\,s}
+\begin{itemize}
+  \item Normalmente isso é visto como física; nós tratamos como \hl{segmentação semântica supervisionada} de campos físicos.
+  \item Pergunta central: arquiteturas de visão computacional conseguem marcar essas regiões — e \hl{generalizam} para estados físicos que nunca viram?
+  \item Fizemos um \hl{estudo fatorial} comparando três arquiteturas: U-Net, SegFormer e Mask2Former.
+\end{itemize}
+\end{slide}
+
+\begin{slide}{4}{Dados: coleção \textit{The Well}}{{$\sim$}50\,s}
+\begin{itemize}
+  \item Usamos o conjunto \texttt{viscoelastic\_instability} da coleção \textit{The Well} — simulação do modelo \hl{FENE-P} em canal 2D.
+  \item São \hl{7 regimes físicos}, campos originais 512$\times$512 reduzidos para \hl{128$\times$128} (sem ampliar).
+  \item Subconjunto de \hl{{$\sim$}23\,GB}, \hl{2.900 quadros}, com \hl{5 canais}: pressão, velocidades u e v, e C$_{xx}$, C$_{yy}$ do tensor de conformação.
+\end{itemize}
+\end{slide}
+
+\begin{slide}{5}{\textit{Ground truth} físico}{{$\sim$}40\,s}
+\begin{itemize}
+  \item Não há rótulo humano: definimos o alvo por um \hl{critério físico}.
+  \item Marcamos como primeiro plano os pixels onde o \hl{traço do tensor}, tr(\textbf{C})\,=\,C$_{xx}$+C$_{yy}$, passa do \hl{percentil 75} daquele quadro.
+  \item Isso mantém {$\sim$}25\% de primeiro plano e torna o critério comparável entre regimes.
+\end{itemize}
+\end{slide}
+
+\begin{slide}{6}{O teste é \textit{out-of-distribution}}{{$\sim$}50\,s}
+\begin{itemize}
+  \item Detalhe mais importante do protocolo: treinamos em \hl{apenas 3 regimes} (1.540 quadros), mas \hl{testamos nos 7}.
+  \item Os regimes \hl{CAR} e \hl{EIT} nunca aparecem no treino — são avaliação \hl{OOD} (fora da distribuição) de verdade.
+  \item É assim que medimos se o modelo \hl{generaliza} entre estados físicos distintos, não só decora.
+\end{itemize}
+\trans{``O Gabriel explica como montamos e medimos tudo isso.''}
+\end{slide}
+
+% ================= PARTE 2 =================
+\parte{Parte 2 — Métodos}{Gabriel \textperiodcentered{} {$\sim$}4,5 min \textperiodcentered{} slides 7–11}
+
+\begin{slide}{7}{Projeto fatorial}{{$\sim$}55\,s}
+\begin{itemize}
+  \item Cruzamos \hl{10 pré-processamentos $\times$ 3 arquiteturas = 30 treinos}.
+  \item Para cada treino avaliamos \hl{6 pós-processamentos} (base + Q1–Q5) $\rightarrow$ \hl{180 avaliações} no total.
+  \item Tudo com \hl{semente única (seed=42)}, \hl{20 épocas}, numa GPU modesta: \hl{RTX 2060 de 6\,GB}.
+\end{itemize}
+\end{slide}
+
+\begin{slide}{8}{Pré-processamento (P1–P10)}{{$\sim$}45\,s}
+\begin{itemize}
+  \item Cinco \hl{normalizações}: Z-score, RMS, robusta, Min-Max e recorte por percentil.
+  \item Cinco \hl{filtros}: Gaussiano, mediana, bilateral, difusão anisotrópica (Perona–Malik) e \textit{denoising} por \textit{wavelet}.
+  \item Objetivo: ver qual realce ajuda a rede a enxergar os filamentos finos.
+\end{itemize}
+\end{slide}
+
+\begin{slide}{9}{As três arquiteturas}{{$\sim$}55\,s}
+\begin{itemize}
+  \item \hl{U-Net}: convolucional \textit{encoder–decoder} com conexões de salto — \hl{7,76\,M} parâmetros, \hl{1,94\,ms/quadro}, \hl{337\,MB}.
+  \item \hl{SegFormer MiT-B0}: \textit{Transformer} hierárquico, a mais leve — \hl{3,72\,M}, 2,44\,ms, 137\,MB.
+  \item \hl{Mask2Former Swin}: estado da arte em imagens naturais, mas pesada — \hl{68,72\,M}, 28,92\,ms, \hl{1,6\,GB}.
+  \item \fig{Tabela 3 (parâmetros $\times$ latência $\times$ VRAM).}
+\end{itemize}
+\end{slide}
+
+\begin{slide}{10}{Pós-processamento (base + Q1–Q5)}{{$\sim$}40\,s}
+\begin{itemize}
+  \item Operamos sobre os mapas de probabilidade, \hl{sem re-treinar}.
+  \item Q1 otimiza o limiar; Q2/Q3 são morfológicos (abertura/fechamento); Q4 filtra componentes conexos; \hl{Q5 é média temporal (EMA)}.
+  \item Calibrados na \hl{validação} e congelados antes do teste.
+\end{itemize}
+\end{slide}
+
+\begin{slide}{11}{Métricas}{{$\sim$}45\,s}
+\begin{itemize}
+  \item Segmentação: \hl{IoU} e \hl{Dice} (mais precisão e revocação).
+  \item \hl{Temporais}: IoU entre quadros vizinhos, variação de área e deslocamento do centroide — com \hl{isolamento por trajetória} para não misturar simulações.
+  \item Custo: \hl{latência} e \hl{VRAM de pico}, medidas na própria execução.
+\end{itemize}
+\trans{``Herick mostra o que saiu disso.''}
+\end{slide}
+
+% ================= PARTE 3 =================
+\parte{Parte 3 — Resultados e conclusões}{Herick \textperiodcentered{} {$\sim$}4,5 min \textperiodcentered{} slides 12–17}
+
+\begin{slide}{12}{U-Net vence}{{$\sim$}55\,s}
+\begin{itemize}
+  \item A \hl{U-Net} foi a melhor: \hl{IoU 0,9156 e Dice 0,9560} (pré P4 + pós Q1).
+  \item Bem à frente: \hl{SegFormer 0,7493} e \hl{Mask2Former 0,6671}.
+  \item Por quê? O alvo é fino e filamentar; o \hl{viés convolucional} e as conexões de salto preservam esse detalhe, enquanto os \textit{Transformers} — treinados do zero, 20 épocas — não convergem bem.
+  \item \fig{Figura 2 (IoU por pré-processamento, 3 arquiteturas).}
+\end{itemize}
+\end{slide}
+
+\begin{slide}{13}{Queda \textit{out-of-distribution}}{{$\sim$}55\,s}
+\begin{itemize}
+  \item Nos regimes vistos (AH) todas acertam quase tudo: IoU $\approx$ 0,99.
+  \item Nos regimes \hl{OOD} CAR e EIT despenca: U-Net cai para \hl{{$\sim$}0,86}, SegFormer {$\sim$}0,67 e Mask2Former {$\sim$}0,58.
+  \item Mesmo o melhor modelo tem um \hl{limite claro de generalização} entre estados físicos.
+  \item \fig{Figura 3 (IoU por regime físico; faixa amarela = visto no treino).}
+\end{itemize}
+\end{slide}
+
+\begin{slide}{14}{Olhando as máscaras}{{$\sim$}45\,s}
+\begin{itemize}
+  \item Visualmente: em AH as três quase coincidem com o \textit{ground truth}.
+  \item Em CAR e EIT, os \textit{Transformers} acumulam \hl{falsos positivos e negativos nas bordas} dos filamentos; a U-Net mantém as faixas finas.
+  \item \fig{Figura 4 (comparação qualitativa AH/CAR/EIT).}
+\end{itemize}
+\end{slide}
+
+\begin{slide}{15}{Pós-processamento e tempo}{{$\sim$}45\,s}
+\begin{itemize}
+  \item Otimizar limiar (Q1) e filtrar componentes (Q4) \hl{mantêm a acurácia}; abertura/fechamento morfológicos (Q2/Q3) \hl{degradam} os filamentos (IoU 0,824 / 0,844).
+  \item A \hl{média temporal Q5} melhora a estabilidade: IoU temporal sobe de \hl{0,4444 para 0,5234} sem perder acurácia.
+  \item \fig{Figura 5 (efeito do pós-processamento na U-Net).}
+\end{itemize}
+\end{slide}
+
+\begin{slide}{16}{Resolução: 128 vs 256}{{$\sim$}40\,s}
+\begin{itemize}
+  \item Piloto subindo para 256$\times$256: IoU vai de \hl{0,9150 para 0,9573} (+0,042).
+  \item Mas o custo cresce: \hl{latência 3,6$\times$} e \hl{VRAM +56\%}.
+  \item Conclusão prática: \hl{128\,px é um bom compromisso} para a varredura; reserva-se 256 para a config final.
+\end{itemize}
+\end{slide}
+
+\begin{slide}{17}{Conclusões e limitações}{{$\sim$}55\,s}
+\begin{itemize}
+  \item \hl{U-Net é a escolha}: melhor acurácia, menor latência (1,94\,ms) e pegada de memória moderada — ideal para \textit{hardware} modesto.
+  \item Existe uma \hl{degradação OOD} real em regimes caóticos — o limite de generalização entre estados físicos.
+  \item \hl{Limitações honestas:} \textit{ground truth} por limiar (não anotação independente), \hl{seed única} (não medimos incerteza de múltiplas sementes), modelos treinados do zero.
+  \item \hl{Futuro:} pré-treino dos \textit{Transformers}, múltiplas sementes e perdas com restrições físicas.
+  \item \hl{Obrigado! Perguntas?}
+\end{itemize}
+\end{slide}
+
+% ================= BANCA =================
+\vspace{8pt}
+{\color{line}\rule{\linewidth}{0.4pt}}
+\vspace{6pt}
+
+{\large\bfseries\color{ink} Perguntas prováveis da banca}\\[1pt]
+{\footnotesize\color{muted} Preparo rápido — respostas curtas e honestas.}\\[5pt]
+
+\begin{tcolorbox}[enhanced,breakable,colback=panel,colframe=line,boxrule=0.6pt,arc=3pt,left=9pt,right=9pt,top=5pt,bottom=5pt]
+\textbf{\color{ink}Por que não deu vantagem ao Mask2Former?}\\
+Treino do zero, só 20 épocas, 100 consultas disputando filamentos finos — o paradigma de classificação de máscaras não casa com alvo fino nesse orçamento.
+\end{tcolorbox}
+\begin{tcolorbox}[enhanced,breakable,colback=panel,colframe=line,boxrule=0.6pt,arc=3pt,left=9pt,right=9pt,top=5pt,bottom=5pt]
+\textbf{\color{ink}Por que seed única?}\\
+Restrição de orçamento computacional (RTX 2060 6\,GB); por isso reportamos a variação \textbf{entre regimes físicos} em vez de intervalos de confiança de múltiplas sementes.
+\end{tcolorbox}
+\begin{tcolorbox}[enhanced,breakable,colback=panel,colframe=line,boxrule=0.6pt,arc=3pt,left=9pt,right=9pt,top=5pt,bottom=5pt]
+\textbf{\color{ink}O \textit{ground truth} não é circular?}\\
+É derivado de um critério físico (tr(\textbf{C})\,$>$\,P75) congelado antes do treino; medimos a reprodução desse critério, e assumimos isso como limitação.
+\end{tcolorbox}
+\begin{tcolorbox}[enhanced,breakable,colback=panel,colframe=line,boxrule=0.6pt,arc=3pt,left=9pt,right=9pt,top=5pt,bottom=5pt]
+\textbf{\color{ink}Dá para usar em produção?}\\
+Sim na U-Net (1,94\,ms/quadro, 337\,MB); cuidado ao extrapolar para regimes OOD.
+\end{tcolorbox}
+
+\end{document}
